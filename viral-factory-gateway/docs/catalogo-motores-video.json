@@ -1,0 +1,3697 @@
+{
+  "generatedAt": "2026-12-10",
+  "total": 54,
+  "summary": {
+    "grupos": {
+      "conectados_y_probados": [],
+      "preparados_para_conectar": [
+        "wan-2.2",
+        "wan-2.1",
+        "ltx-video",
+        "ltx-2.5",
+        "hunyuanvideo",
+        "cogvideox",
+        "mochi-1",
+        "animatediff",
+        "i2vgen-xl",
+        "pyramid-flow",
+        "videocrafter2",
+        "tooncrafter",
+        "pia",
+        "cogvideox-flash-free",
+        "wan-hosted",
+        "minimax-h3",
+        "hailuo",
+        "kling",
+        "seedance",
+        "veo-3.1",
+        "gemini-omni",
+        "runway-gen-4.5",
+        "luma-ray-3.2",
+        "pixverse",
+        "vidu",
+        "grok-imagine-video",
+        "happyhorse",
+        "leonardo-motion-2",
+        "prunaai-p-video",
+        "flux-3-video",
+        "veed-fabric",
+        "dreamactor-m2"
+      ],
+      "investigados": [
+        "wan-2.2-animate",
+        "hunyuanvideo-1.5",
+        "kandinsky-6-video",
+        "framepack",
+        "longcat-video",
+        "longcat-video-avatar",
+        "ovi-1.1",
+        "skyreels-v2",
+        "skyreels-v3",
+        "magi-2",
+        "open-sora-2",
+        "step-video-t2v",
+        "svd",
+        "modelscope-t2v",
+        "index-anisora",
+        "holocine",
+        "joyai-echo",
+        "sana-video",
+        "hotshot-xl",
+        "zeroscope-v2",
+        "pika-h3-flex",
+        "sora-2"
+      ]
+    },
+    "gratuitos_conectados": [],
+    "comerciales_preparados_desactivados": [
+      "wan-2.1",
+      "ltx-video",
+      "ltx-2.5",
+      "hunyuanvideo",
+      "cogvideox",
+      "mochi-1",
+      "i2vgen-xl",
+      "pyramid-flow",
+      "videocrafter2",
+      "tooncrafter",
+      "pia",
+      "wan-hosted",
+      "minimax-h3",
+      "hailuo",
+      "kling",
+      "seedance",
+      "veo-3.1",
+      "gemini-omni",
+      "runway-gen-4.5",
+      "luma-ray-3.2",
+      "pixverse",
+      "vidu",
+      "grok-imagine-video",
+      "happyhorse",
+      "leonardo-motion-2",
+      "prunaai-p-video",
+      "flux-3-video",
+      "veed-fabric",
+      "dreamactor-m2"
+    ],
+    "comerciales_configurados": [],
+    "adaptadores": [
+      {
+        "providerId": "comfyui",
+        "label": "ComfyUI (servidor propio / remoto, modelos abiertos)",
+        "paid": false,
+        "registrado": false,
+        "listo": false,
+        "faltante": [
+          "VF_VIDEO_ENGINES debe incluir \"comfyui\" (activacion expresa)",
+          "COMFYUI_URL",
+          "COMFYUI_WORKFLOW_FILE"
+        ]
+      },
+      {
+        "providerId": "remote_gpu",
+        "label": "GPU remota propia (protocolo remote_gpu)",
+        "paid": false,
+        "registrado": false,
+        "listo": false,
+        "faltante": [
+          "REMOTE_GPU_URL"
+        ]
+      },
+      {
+        "providerId": "openai_compat",
+        "label": "Pasarela de video asincrona compatible (p. ej. CogVideoX-Flash gratuito de terceros)",
+        "paid": false,
+        "registrado": false,
+        "listo": false,
+        "faltante": [
+          "VF_VIDEO_ENGINES debe incluir \"openai_compat\" (activacion expresa)",
+          "OPENAI_COMPAT_VIDEO_URL",
+          "OPENAI_COMPAT_VIDEO_MODEL",
+          "OPENAI_COMPAT_VIDEO_API_KEY"
+        ]
+      },
+      {
+        "providerId": "openrouter",
+        "label": "OpenRouter Video API (agregador, DE PAGO)",
+        "paid": true,
+        "registrado": false,
+        "listo": false,
+        "faltante": [
+          "VF_VIDEO_ENGINES debe incluir \"openrouter\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "OPENROUTER_API_KEY"
+        ]
+      },
+      {
+        "providerId": "fal",
+        "label": "fal.ai cola (DE PAGO)",
+        "paid": true,
+        "registrado": false,
+        "listo": false,
+        "faltante": [
+          "VF_VIDEO_ENGINES debe incluir \"fal\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "FAL_KEY"
+        ]
+      },
+      {
+        "providerId": "wavespeed",
+        "label": "WaveSpeedAI (DE PAGO)",
+        "paid": true,
+        "registrado": false,
+        "listo": false,
+        "faltante": [
+          "VF_VIDEO_ENGINES debe incluir \"wavespeed\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "WAVESPEED_API_KEY"
+        ]
+      },
+      {
+        "providerId": "replicate",
+        "label": "Replicate (adaptador previo del Gateway, DE PAGO)",
+        "paid": true,
+        "registrado": true,
+        "listo": false,
+        "faltante": [
+          "REPLICATE_API_KEYS"
+        ]
+      },
+      {
+        "providerId": "apiframe",
+        "label": "Apiframe (adaptador previo del Gateway, DE PAGO)",
+        "paid": true,
+        "registrado": true,
+        "listo": false,
+        "faltante": [
+          "APIFRAME_API_KEYS"
+        ]
+      }
+    ],
+    "evidenciaInvalida": [],
+    "total": 54
+  },
+  "entries": [
+    {
+      "id": "wan-2.2",
+      "name": "Wan 2.2 (T2V-A14B / I2V-A14B / TI2V-5B)",
+      "vendor": "Alibaba (Wan-Video)",
+      "repo": "https://github.com/Wan-Video/Wan2.2",
+      "repoVerified": true,
+      "availability": [
+        "open_source",
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "complex_motion",
+        "realistic",
+        "humans_faces",
+        "environments"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "~5 s por clip (TI2V-5B: 720p 24 fps)",
+      "resolution": "480p-720p",
+      "nativeAudio": false,
+      "vram": "TI2V-5B ~24 GB con offload; A14B ~80 GB; cuantizaciones GGUF comunitarias ~6-16 GB (ComfyUI-GGUF)",
+      "license": "Apache-2.0",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres (autoalojado). No se verifico ninguna API gratuita.",
+      "cost": "Autoalojado: coste de la GPU. Alojado: de pago (Replicate/WaveSpeed).",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelId": "workflow",
+          "modelIdVerified": true,
+          "note": "Soporte en ComfyUI citado por una fuente; falta el workflow del usuario"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "wan-video/wan-2.2-t2v-fast",
+          "modelIdVerified": true
+        },
+        {
+          "via": "wavespeed",
+          "paid": true,
+          "modelId": "wavespeed-ai/wan-2.2/image-to-video",
+          "modelIdVerified": true,
+          "note": "solo imagen-a-video verificado"
+        }
+      ],
+      "unverified": [
+        "calidad medida por VFS"
+      ],
+      "sources": [
+        "VD",
+        "HFG",
+        "REPL",
+        "WS"
+      ],
+      "status": {
+        "id": "wan-2.2",
+        "name": "Wan 2.2 (T2V-A14B / I2V-A14B / TI2V-5B)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "comfyui",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"comfyui\" (activacion expresa)",
+          "COMFYUI_URL",
+          "COMFYUI_WORKFLOW_FILE",
+          "COMFYUI_WORKFLOW_MODEL=wan-2.2",
+          "workflow API de Wan 2.2 (T2V-A14B / I2V-A14B / TI2V-5B) y el modelo instalado en tu servidor"
+        ],
+        "paid": false,
+        "reason": "Adaptador comfyui implementado; falta: VF_VIDEO_ENGINES debe incluir \"comfyui\" (activacion expresa); COMFYUI_URL; COMFYUI_WORKFLOW_FILE; COMFYUI_WORKFLOW_MODEL=wan-2.2; workflow API de Wan 2.2 (T2V-A14B / I2V-A14B / TI2V-5B) y el modelo instalado en tu servidor."
+      }
+    },
+    {
+      "id": "wan-2.1",
+      "name": "Wan 2.1 (1.3B / 14B)",
+      "vendor": "Alibaba (Wan-Video)",
+      "repo": "https://github.com/Wan-Video/Wan2.1",
+      "repoVerified": false,
+      "availability": [
+        "open_source",
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "complex_motion"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "~5 s",
+      "resolution": "480p-720p",
+      "nativeAudio": false,
+      "vram": "unknown en las fuentes consultadas",
+      "license": "Apache-2.0 (no reverificado en esta sesion)",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Autoalojado: coste de la GPU. Replicate: de pago.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "wan-video/wan-2.1-1.3b",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "vram",
+        "licencia"
+      ],
+      "sources": [
+        "REPL",
+        "VD"
+      ],
+      "status": {
+        "id": "wan-2.1",
+        "name": "Wan 2.1 (1.3B / 14B)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "wan-2.2-animate",
+      "name": "Wan 2.2 Animate / S2V / Wan-Dancer",
+      "vendor": "Alibaba (Wan-Video)",
+      "repo": "https://github.com/Wan-Video/Wan2.2",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "v2v",
+        "talking",
+        "r2v"
+      ],
+      "specialties": [
+        "characters_creatures",
+        "humans_faces",
+        "talking_avatar",
+        "complex_motion"
+      ],
+      "tier": "A",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "Animate-14B / S2V-14B: unknown (modelos de 14B)",
+      "license": "Apache-2.0 (Wan-Dancer: pesos abiertos en HF, Apache 2.0)",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "vram",
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "wan-2.2-animate",
+        "name": "Wan 2.2 Animate / S2V / Wan-Dancer",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "ltx-video",
+      "name": "LTX-Video 0.9.x (13B distilled)",
+      "vendor": "Lightricks",
+      "repo": "https://github.com/Lightricks/LTX-Video",
+      "repoVerified": false,
+      "availability": [
+        "open_source",
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic"
+      ],
+      "tier": "B",
+      "maturity": "legacy",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown (licencia de la familia LTX)",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres; HF Inference Providers lo recomienda.",
+      "cost": "Autoalojado o proveedores de pago.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "lightricks/ltx-video",
+          "modelIdVerified": true
+        },
+        {
+          "via": "hf_inference",
+          "paid": true,
+          "modelId": "Lightricks/LTX-Video-0.9.8-13B-distilled",
+          "modelIdVerified": true,
+          "note": "segun docs de HF Inference Providers; cuota gratuita no documentada en esa pagina"
+        }
+      ],
+      "unverified": [
+        "vram",
+        "licencia",
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "REPL",
+        "HFIP"
+      ],
+      "status": {
+        "id": "ltx-video",
+        "name": "LTX-Video 0.9.x (13B distilled)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "ltx-2.5",
+      "name": "LTX-2.5 (Fast / Pro)",
+      "vendor": "Lightricks",
+      "repo": "https://github.com/Lightricks/LTX-2",
+      "repoVerified": true,
+      "availability": [
+        "open_source",
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "multishot"
+      ],
+      "specialties": [
+        "cinematic",
+        "long_multiscene",
+        "advertising_product"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "multi-plano en una ejecucion (duracion maxima no indicada)",
+      "resolution": "hasta 4K segun fuente",
+      "nativeAudio": true,
+      "vram": "32 GB con FP8 (la guia LTX tambien cita A100/H100 y 80 GB: conflicto)",
+      "license": "LTX-2.x Community License (gratis por debajo de 10 M USD de ingresos) segun VD/LTXG; fal afirma Apache-2.0: CONFLICTO",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos libres bajo la licencia comunitaria.",
+      "cost": "Autoalojado: GPU. fal: ~0.08 USD/s (LTX-2.3 Pro 1080p).",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "LTX 2.3 en fal; id exacto sin verificar"
+        }
+      ],
+      "notes": "Elo AA: LTX-2.5 Fast 936, Pro 931.",
+      "unverified": [
+        "licencia exacta",
+        "duracion maxima",
+        "vram real"
+      ],
+      "sources": [
+        "AA",
+        "VD",
+        "LTXG",
+        "FAL"
+      ],
+      "status": {
+        "id": "ltx-2.5",
+        "name": "LTX-2.5 (Fast / Pro)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "fal",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"fal\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "FAL_KEY",
+          "FAL_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador fal implementado; falta: VF_VIDEO_ENGINES debe incluir \"fal\" (activacion expresa); VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto); FAL_KEY; FAL_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)."
+      }
+    },
+    {
+      "id": "hunyuanvideo",
+      "name": "HunyuanVideo",
+      "vendor": "Tencent",
+      "repo": "https://github.com/Tencent-Hunyuan/HunyuanVideo",
+      "repoVerified": false,
+      "availability": [
+        "open_source",
+        "commercial"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "humans_faces"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "720p",
+      "nativeAudio": false,
+      "vram": "60-80 GB a 720p",
+      "license": "Licencia Tencent (excluye UE/Reino Unido/Corea del Sur)",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos con licencia propia.",
+      "cost": "Autoalojado: GPU grande. Replicate: de pago.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "tencent/hunyuan-video",
+          "modelIdVerified": true
+        },
+        {
+          "via": "hf_inference",
+          "paid": true,
+          "modelId": "tencent/HunyuanVideo",
+          "modelIdVerified": true,
+          "note": "recomendado por la doc de HF"
+        }
+      ],
+      "unverified": [
+        "duracion"
+      ],
+      "sources": [
+        "HFG",
+        "REPL",
+        "VD",
+        "HFIP"
+      ],
+      "status": {
+        "id": "hunyuanvideo",
+        "name": "HunyuanVideo",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "hunyuanvideo-1.5",
+      "name": "HunyuanVideo 1.5",
+      "vendor": "Tencent",
+      "repo": "https://github.com/Tencent-Hunyuan/HunyuanVideo-1.5",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic"
+      ],
+      "tier": "A",
+      "maturity": "stable",
+      "maxDuration": "clips largos segun la fuente (sin cifra)",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "~14 GB con offload (VD) / 80 GB+ sin cuantizar (LTXG): CONFLICTO",
+      "license": "Licencia Tencent (excluye UE/Reino Unido/Corea del Sur)",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos con licencia propia.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "VD",
+        "LTXG"
+      ],
+      "status": {
+        "id": "hunyuanvideo-1.5",
+        "name": "HunyuanVideo 1.5",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "cogvideox",
+      "name": "CogVideoX (2B / 5B / 1.5)",
+      "vendor": "Zhipu AI",
+      "repo": "https://github.com/THUDM/CogVideo",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "realistic",
+        "animals_nature"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "clips cortos",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "2B ~4 GB con optimizaciones de diffusers; 1.5 ~10 GB (TC) o 40 GB+ (LTXG): CONFLICTO",
+      "license": "2B Apache-2.0; 5B licencia CogVideoX; 1.5 Apache-2.0 (LTXG)",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos libres. El unico candidato de API a 0 USD (cogvideox-flash) esta en su propia entrada.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "cuuupid/cogvideox-5b",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "vram exacta",
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "TC",
+        "LTXG",
+        "REPL"
+      ],
+      "status": {
+        "id": "cogvideox",
+        "name": "CogVideoX (2B / 5B / 1.5)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "mochi-1",
+      "name": "Mochi 1",
+      "vendor": "Genmo",
+      "repo": "https://github.com/genmoai/mochi",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "realistic",
+        "complex_motion",
+        "humans_faces"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "480p",
+      "nativeAudio": false,
+      "vram": "~22 GB",
+      "license": "Apache-2.0",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "genmoai/mochi-1",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion maxima"
+      ],
+      "sources": [
+        "VD",
+        "APIF",
+        "REPL"
+      ],
+      "status": {
+        "id": "mochi-1",
+        "name": "Mochi 1",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "kandinsky-6-video",
+      "name": "Kandinsky 6.0 Video (Lite 3B)",
+      "vendor": "Kandinsky Lab",
+      "repo": "https://github.com/kandinskylab/kandinsky-6",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "talking_avatar"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "5 s",
+      "resolution": "480x864",
+      "nativeAudio": true,
+      "vram": "Lite 3B: 16 GB",
+      "license": "MIT",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres (MIT).",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Audio con sincronizacion labial segun la fuente.",
+      "unverified": [
+        "calidad medida"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "kandinsky-6-video",
+        "name": "Kandinsky 6.0 Video (Lite 3B)",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "framepack",
+      "name": "FramePack / FramePack F1",
+      "vendor": "lllyasviel",
+      "repo": "https://github.com/lllyasviel/FramePack",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "i2v"
+      ],
+      "specialties": [
+        "long_multiscene",
+        "humans_faces",
+        "characters_creatures"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "60-120 s por imagen (segun la fuente)",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "6 GB (VD)",
+      "license": "Codigo Apache-2.0; licencia de pesos no indicada",
+      "commercialUse": "unknown",
+      "freeAccess": "Codigo y pesos libres.",
+      "cost": "Coste de la GPU (la mas baja del catalogo: 6 GB).",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Candidato de menor requisito de memoria; aun asi la GT 710 (2 GB) no lo cumple.",
+      "unverified": [
+        "licencia de pesos",
+        "resolucion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "framepack",
+        "name": "FramePack / FramePack F1",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "longcat-video",
+      "name": "LongCat-Video",
+      "vendor": "Meituan",
+      "repo": "https://github.com/meituan-longcat/LongCat-Video",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "v2v"
+      ],
+      "specialties": [
+        "long_multiscene"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "largo por encadenamiento",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "MIT",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres (MIT).",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "vram",
+        "resolucion",
+        "duracion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "longcat-video",
+        "name": "LongCat-Video",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "longcat-video-avatar",
+      "name": "LongCat-Video-Avatar 1.6",
+      "vendor": "Meituan",
+      "repo": "https://github.com/meituan-longcat/LongCat-Video",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "talking"
+      ],
+      "specialties": [
+        "talking_avatar",
+        "humans_faces"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "MIT (familia LongCat; no reverificado)",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "licencia",
+        "vram"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "longcat-video-avatar",
+        "name": "LongCat-Video-Avatar 1.6",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "ovi-1.1",
+      "name": "Ovi 1.1 (video + voz conjuntos)",
+      "vendor": "Character.AI",
+      "repo": "https://github.com/character-ai/Ovi",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "talking"
+      ],
+      "specialties": [
+        "talking_avatar",
+        "humans_faces",
+        "cinematic"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": true,
+      "vram": "32 GB / 24 GB con fp8",
+      "license": "Apache-2.0",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "ovi-1.1",
+        "name": "Ovi 1.1 (video + voz conjuntos)",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "skyreels-v2",
+      "name": "SkyReels V2 (diffusion forcing)",
+      "vendor": "Skywork",
+      "repo": "https://github.com/SkyworkAI/SkyReels-V2",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "long_multiscene",
+        "cinematic"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "longitud \"infinita\" segun la fuente",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "licencia",
+        "vram",
+        "resolucion"
+      ],
+      "sources": [
+        "SKY2",
+        "VD"
+      ],
+      "status": {
+        "id": "skyreels-v2",
+        "name": "SkyReels V2 (diffusion forcing)",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "skyreels-v3",
+      "name": "SkyReels V3",
+      "vendor": "Skywork",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "r2v",
+        "talking"
+      ],
+      "specialties": [
+        "characters_creatures",
+        "talking_avatar",
+        "cinematic"
+      ],
+      "tier": "A",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "<24 GB en modo de poca VRAM",
+      "license": "Skywork Community License",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos bajo licencia comunitaria.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Consistencia por referencias.",
+      "unverified": [
+        "terminos exactos",
+        "duracion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "skyreels-v3",
+        "name": "SkyReels V3",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "magi-2",
+      "name": "MAGI-2 Preview",
+      "vendor": "Sand AI",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "long_multiscene",
+        "cinematic"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "8 GPUs Hopper",
+      "license": "Apache-2.0",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres, pero requiere un cluster.",
+      "cost": "Inviable sin cluster.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Fuera de alcance practico para presupuesto 0.",
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "magi-2",
+        "name": "MAGI-2 Preview",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "open-sora-2",
+      "name": "Open-Sora 2.0",
+      "vendor": "HPC-AI Tech",
+      "repo": "https://github.com/hpcaitech/Open-Sora",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "experimental",
+        "realistic"
+      ],
+      "tier": "C",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": ">50 GB (VD) / 24 GB+ con optimizacion de memoria (LTXG): CONFLICTO",
+      "license": "Apache-2.0",
+      "commercialUse": "yes",
+      "freeAccess": "Codigo, entrenamiento y pesos abiertos.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "VD",
+        "LTXG"
+      ],
+      "status": {
+        "id": "open-sora-2",
+        "name": "Open-Sora 2.0",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "step-video-t2v",
+      "name": "Step-Video-T2V",
+      "vendor": "StepFun",
+      "repo": "https://github.com/stepfun-ai/Step-Video-T2V",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "realistic",
+        "cinematic"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "~80 GB",
+      "license": "MIT",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos libres.",
+      "cost": "GPU de 80 GB.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "VD"
+      ],
+      "status": {
+        "id": "step-video-t2v",
+        "name": "Step-Video-T2V",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "svd",
+      "name": "Stable Video Diffusion (SVD)",
+      "vendor": "Stability AI",
+      "repo": "https://github.com/Stability-AI/generative-models",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "i2v"
+      ],
+      "specialties": [
+        "environments",
+        "animals_nature"
+      ],
+      "tier": "C",
+      "maturity": "legacy",
+      "maxDuration": "clips muy cortos",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "8-16 GB",
+      "license": "Stability Community License",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos con licencia comunitaria.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "duracion exacta",
+        "resolucion"
+      ],
+      "sources": [
+        "TC"
+      ],
+      "status": {
+        "id": "svd",
+        "name": "Stable Video Diffusion (SVD)",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "animatediff",
+      "name": "AnimateDiff",
+      "vendor": "comunidad (guoyww et al.)",
+      "repo": "https://github.com/guoyww/AnimateDiff",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "anime_cartoon",
+        "animation_2d_3d",
+        "experimental"
+      ],
+      "tier": "C",
+      "maturity": "legacy",
+      "maxDuration": "clips muy cortos (bucles)",
+      "resolution": "baja",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos y nodos ComfyUI libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelId": "workflow",
+          "modelIdVerified": true,
+          "note": "Soporte en ComfyUI citado por una fuente; falta el workflow del usuario"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "lucataco/animate-diff",
+          "modelIdVerified": true
+        }
+      ],
+      "notes": "Basado en Stable Diffusion: estilo controlable con LoRA. Calidad por debajo de los modelos 2025-26.",
+      "unverified": [
+        "vram",
+        "licencia",
+        "resolucion"
+      ],
+      "sources": [
+        "VD",
+        "REPL"
+      ],
+      "status": {
+        "id": "animatediff",
+        "name": "AnimateDiff",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "comfyui",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"comfyui\" (activacion expresa)",
+          "COMFYUI_URL",
+          "COMFYUI_WORKFLOW_FILE",
+          "COMFYUI_WORKFLOW_MODEL=animatediff",
+          "workflow API de AnimateDiff y el modelo instalado en tu servidor"
+        ],
+        "paid": false,
+        "reason": "Adaptador comfyui implementado; falta: VF_VIDEO_ENGINES debe incluir \"comfyui\" (activacion expresa); COMFYUI_URL; COMFYUI_WORKFLOW_FILE; COMFYUI_WORKFLOW_MODEL=animatediff; workflow API de AnimateDiff y el modelo instalado en tu servidor."
+      }
+    },
+    {
+      "id": "i2vgen-xl",
+      "name": "I2VGen-XL",
+      "vendor": "Alibaba (ali-vilab)",
+      "repo": "https://github.com/ali-vilab/i2vgen-xl",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "i2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "D",
+      "maturity": "legacy",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "~16 GB",
+      "license": "MIT segun HFG; Replicate lo marca como no comercial: CONFLICTO",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "ali-vilab/i2vgen-xl",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "licencia real"
+      ],
+      "sources": [
+        "HFG",
+        "REPL"
+      ],
+      "status": {
+        "id": "i2vgen-xl",
+        "name": "I2VGen-XL",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "pyramid-flow",
+      "name": "Pyramid-Flow",
+      "vendor": "comunidad (jy0205)",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "C",
+      "maturity": "legacy",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "zsxkib/pyramid-flow",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "repo oficial",
+        "licencia",
+        "vram",
+        "duracion"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "pyramid-flow",
+        "name": "Pyramid-Flow",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "videocrafter2",
+      "name": "VideoCrafter2",
+      "vendor": "AILab-CVC",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "D",
+      "maturity": "legacy",
+      "maxDuration": "unknown",
+      "resolution": "baja",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "cjwbw/videocrafter",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "repo",
+        "licencia",
+        "vram"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "videocrafter2",
+        "name": "VideoCrafter2",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "modelscope-t2v",
+      "name": "ModelScope / DAMO text-to-video 1.7B",
+      "vendor": "Alibaba DAMO",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "D",
+      "maturity": "legacy",
+      "maxDuration": "~2 s",
+      "resolution": "256x256",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres. El Gateway ya lo usa via HF (text-to-video-ms-1.7b).",
+      "cost": "HF Inference: cuota no verificada.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Calidad insuficiente para produccion; util solo como prueba de humo.",
+      "unverified": [
+        "todo salvo existencia"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "modelscope-t2v",
+        "name": "ModelScope / DAMO text-to-video 1.7B",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "tooncrafter",
+      "name": "ToonCrafter",
+      "vendor": "comunidad (Doubiiu; Replicate fofr)",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "i2v"
+      ],
+      "specialties": [
+        "anime_cartoon",
+        "animation_2d_3d"
+      ],
+      "tier": "B",
+      "maturity": "stable",
+      "maxDuration": "interpolacion corta",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "fofr/tooncrafter",
+          "modelIdVerified": true
+        }
+      ],
+      "notes": "Interpola entre ilustraciones: encaja con dibujos animados.",
+      "unverified": [
+        "repo",
+        "licencia",
+        "vram"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "tooncrafter",
+        "name": "ToonCrafter",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "index-anisora",
+      "name": "Index-AniSora (V1-V3.2)",
+      "vendor": "Bilibili",
+      "repo": "https://github.com/bilibili/Index-anisora",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "anime_cartoon",
+        "animation_2d_3d"
+      ],
+      "tier": "A",
+      "maturity": "stable",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "V3.1: 12 GB",
+      "license": "Apache-2.0 (V2/V3)",
+      "commercialUse": "yes",
+      "freeAccess": "Pesos en HF (IndexTeam/Index-anisora) y ModelScope.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Especializado en anime. Ultima actualizacion vista: 2025-10-31. V3.x sobre Wan2.2 con 8 pasos.",
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "ANISORA"
+      ],
+      "status": {
+        "id": "index-anisora",
+        "name": "Index-AniSora (V1-V3.2)",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "holocine",
+      "name": "HoloCine",
+      "vendor": "yihao-meng et al.",
+      "repo": "https://github.com/yihao-meng/HoloCine",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "multishot"
+      ],
+      "specialties": [
+        "cinematic",
+        "long_multiscene"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "241 fotogramas (~15 s) multiplano",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown (sobre Wan2.2-T2V-A14B; requiere FlashAttention)",
+      "license": "CC BY-NC-SA 4.0 (solo academico)",
+      "commercialUse": "no",
+      "freeAccess": "Pesos libres no comerciales.",
+      "cost": "GPU grande.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "No apto para uso comercial.",
+      "unverified": [
+        "vram",
+        "resolucion"
+      ],
+      "sources": [
+        "HOLO"
+      ],
+      "status": {
+        "id": "holocine",
+        "name": "HoloCine",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "joyai-echo",
+      "name": "JoyAI-Echo (Echo-LongVideo)",
+      "vendor": "JD Open Source",
+      "repo": "https://github.com/jd-opensource/JoyAI-Echo",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "multishot"
+      ],
+      "specialties": [
+        "long_multiscene",
+        "cinematic"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "10+ minutos multiplano con memoria y agente director",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "unknown (basado en LTX-2)",
+      "license": "Academico/no comercial + licencia comunitaria de LTX-2",
+      "commercialUse": "no",
+      "freeAccess": "Pesos libres no comerciales.",
+      "cost": "GPU grande.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "notes": "Relevante para el Director Audiovisual; solo investigacion por la licencia.",
+      "unverified": [
+        "vram",
+        "resolucion"
+      ],
+      "sources": [
+        "ECHO"
+      ],
+      "status": {
+        "id": "joyai-echo",
+        "name": "JoyAI-Echo (Echo-LongVideo)",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "sana-video",
+      "name": "SANA-Video",
+      "vendor": "NVIDIA (NVlabs)",
+      "repo": "https://github.com/NVlabs/Sana",
+      "repoVerified": true,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "experimental",
+        "long_multiscene"
+      ],
+      "tier": "B",
+      "maturity": "experimental",
+      "maxDuration": "hasta 1 minuto a 16 fps",
+      "resolution": "hasta 2K",
+      "nativeAudio": false,
+      "vram": "no indicado (desplegable en RTX 5090)",
+      "license": "no especificada en la pagina",
+      "commercialUse": "unknown",
+      "freeAccess": "La pagina dice \"code and model will be publicly released\": disponibilidad dudosa.",
+      "cost": "GPU de gama alta.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "licencia",
+        "disponibilidad de pesos",
+        "vram"
+      ],
+      "sources": [
+        "SANA"
+      ],
+      "status": {
+        "id": "sana-video",
+        "name": "SANA-Video",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "hotshot-xl",
+      "name": "Hotshot-XL",
+      "vendor": "Hotshot",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "D",
+      "maturity": "legacy",
+      "maxDuration": "GIF corto",
+      "resolution": "baja",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "todo salvo existencia"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "hotshot-xl",
+        "name": "Hotshot-XL",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "pia",
+      "name": "PIA (Personalized Image Animator)",
+      "vendor": "open-mmlab",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "i2v"
+      ],
+      "specialties": [
+        "animation_2d_3d",
+        "experimental"
+      ],
+      "tier": "D",
+      "maturity": "legacy",
+      "maxDuration": "muy corto",
+      "resolution": "baja",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "open-mmlab/pia",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "licencia",
+        "vram"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "pia",
+        "name": "PIA (Personalized Image Animator)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "zeroscope-v2",
+      "name": "Zeroscope v2 XL",
+      "vendor": "cerspense",
+      "repoVerified": false,
+      "availability": [
+        "open_source"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "D",
+      "maturity": "legacy",
+      "maxDuration": "muy corto",
+      "resolution": "576x320",
+      "nativeAudio": false,
+      "vram": "unknown",
+      "license": "unknown",
+      "commercialUse": "unknown",
+      "freeAccess": "Pesos libres.",
+      "cost": "Coste de la GPU.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        }
+      ],
+      "unverified": [
+        "todo salvo existencia"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "zeroscope-v2",
+        "name": "Zeroscope v2 XL",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": false,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "cogvideox-flash-free",
+      "name": "CogVideoX-Flash via pasarela gratuita de terceros (NovAI)",
+      "vendor": "Zhipu (modelo) / NovAI (pasarela)",
+      "repoVerified": false,
+      "availability": [
+        "api_free_quota"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "experimental"
+      ],
+      "tier": "C",
+      "maturity": "experimental",
+      "maxDuration": "clips cortos",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "terminos no publicados",
+      "commercialUse": "unknown",
+      "freeAccess": "Facturado a 0 USD segun el articulo; sin cuotas numericas ni terminos comerciales publicados; cola de baja prioridad.",
+      "cost": "0 USD segun la fuente (SIN verificar).",
+      "routes": [
+        {
+          "via": "openai_compat",
+          "paid": false,
+          "modelId": "cogvideox-flash",
+          "modelIdVerified": true,
+          "note": "forma de API del articulo; servicio real no contactado"
+        }
+      ],
+      "notes": "Pasarela de terceros con conflicto de interes declarado por el autor; enruta a la plataforma domestica china de Zhipu. El propio autor lo desaconseja para entregables a clientes. No enviar contenido confidencial.",
+      "unverified": [
+        "cuotas",
+        "terminos de uso",
+        "resolucion",
+        "duracion",
+        "continuidad del servicio"
+      ],
+      "sources": [
+        "NOVAI"
+      ],
+      "status": {
+        "id": "cogvideox-flash-free",
+        "name": "CogVideoX-Flash via pasarela gratuita de terceros (NovAI)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "openai_compat",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"openai_compat\" (activacion expresa)",
+          "OPENAI_COMPAT_VIDEO_URL",
+          "OPENAI_COMPAT_VIDEO_MODEL",
+          "OPENAI_COMPAT_VIDEO_API_KEY"
+        ],
+        "paid": false,
+        "reason": "Adaptador openai_compat implementado; falta: VF_VIDEO_ENGINES debe incluir \"openai_compat\" (activacion expresa); OPENAI_COMPAT_VIDEO_URL; OPENAI_COMPAT_VIDEO_MODEL; OPENAI_COMPAT_VIDEO_API_KEY."
+      }
+    },
+    {
+      "id": "wan-hosted",
+      "name": "Wan 2.5 / 2.7 / 3.0 (alojados)",
+      "vendor": "Alibaba",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "r2v",
+        "multishot"
+      ],
+      "specialties": [
+        "cinematic",
+        "complex_motion",
+        "long_multiscene",
+        "realistic"
+      ],
+      "tier": "S",
+      "maturity": "production",
+      "maxDuration": "hasta 30 s (Wan 3.0, Replicate/OpenRouter)",
+      "resolution": "480p-1080p",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario (pesos de 2.5+ no publicados segun APIF)",
+      "commercialUse": "conditional",
+      "freeAccess": "No se verifico cuota gratuita.",
+      "cost": "OpenRouter Wan 3.0 desde 0.03 USD/s; fal Wan 2.7 0.10 USD/s (720p); Alibaba Model Studio 0.05-0.20 USD/s.",
+      "routes": [
+        {
+          "via": "openrouter",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Wan 3.0 / alibaba/wan-2.7: id exacto via GET /videos/models"
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Wan 2.7"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "alibaba/wan-3",
+          "modelIdVerified": true
+        },
+        {
+          "via": "wavespeed",
+          "paid": true,
+          "modelId": "alibaba/wan-2.5/image-to-video",
+          "modelIdVerified": false
+        }
+      ],
+      "notes": "Wan 3.0: una fuente comunitaria dice \"no anunciado oficialmente\"; Replicate, OpenRouter y un articulo lo listan como alojado.",
+      "unverified": [
+        "estado oficial de Wan 3.0"
+      ],
+      "sources": [
+        "WAN3",
+        "OR",
+        "REPL",
+        "FAL",
+        "APIF"
+      ],
+      "status": {
+        "id": "wan-hosted",
+        "name": "Wan 2.5 / 2.7 / 3.0 (alojados)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "openrouter",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"openrouter\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "OPENROUTER_API_KEY",
+          "OPENROUTER_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador openrouter implementado; falta: VF_VIDEO_ENGINES debe incluir \"openrouter\" (activacion expresa); VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto); OPENROUTER_API_KEY; OPENROUTER_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)."
+      }
+    },
+    {
+      "id": "minimax-h3",
+      "name": "MiniMax H3",
+      "vendor": "MiniMax",
+      "repo": "https://github.com/MiniMax-AI/MiniMax-H3",
+      "repoVerified": true,
+      "availability": [
+        "commercial",
+        "open_source"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "complex_motion"
+      ],
+      "tier": "S",
+      "maturity": "production",
+      "maxDuration": "4-15 s",
+      "resolution": "768p",
+      "nativeAudio": false,
+      "vram": "80 GB, o 24-32 GB con int8 y offload",
+      "license": "Licencia comunitaria que EXCLUYE EE. UU., UE, Reino Unido y Corea del Sur",
+      "commercialUse": "conditional",
+      "freeAccess": "Pesos con licencia restringida.",
+      "cost": "API ~4.80 USD/min (AA) o 0.08 USD/s.",
+      "routes": [
+        {
+          "via": "comfyui",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Requiere un workflow de ComfyUI del usuario; soporte no verificado"
+        },
+        {
+          "via": "remote_gpu",
+          "paid": false,
+          "modelIdVerified": false,
+          "note": "Servidor propio que implemente el protocolo remote_gpu (servidor de referencia aun no construido)"
+        },
+        {
+          "via": "openrouter",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "via HeyGen Video / catalogo"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "minimax/h3-lite",
+          "modelIdVerified": true
+        }
+      ],
+      "notes": "Primer puesto del ranking AA de pesos abiertos (Elo 1163). Restriccion regional: verificar antes de usar.",
+      "unverified": [
+        "id en OpenRouter"
+      ],
+      "sources": [
+        "AA",
+        "VD",
+        "REPL",
+        "OR"
+      ],
+      "status": {
+        "id": "minimax-h3",
+        "name": "MiniMax H3",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "openrouter",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"openrouter\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "OPENROUTER_API_KEY",
+          "OPENROUTER_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador openrouter implementado; falta: VF_VIDEO_ENGINES debe incluir \"openrouter\" (activacion expresa); VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto); OPENROUTER_API_KEY; OPENROUTER_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)."
+      }
+    },
+    {
+      "id": "hailuo",
+      "name": "Hailuo 02 / 2.3 / video-01",
+      "vendor": "MiniMax",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "complex_motion"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Algunos creditos de bienvenida segun APIF (sin cifra).",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "minimax/hailuo-02",
+          "modelIdVerified": true
+        },
+        {
+          "via": "apiframe",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "ya integrado en el Gateway"
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion",
+        "precio"
+      ],
+      "sources": [
+        "REPL",
+        "APIF"
+      ],
+      "status": {
+        "id": "hailuo",
+        "name": "Hailuo 02 / 2.3 / video-01",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "kling",
+      "name": "Kling 2.5 / 3 / 4.0",
+      "vendor": "Kuaishou",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "r2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "complex_motion",
+        "humans_faces",
+        "vehicles",
+        "advertising_product"
+      ],
+      "tier": "S",
+      "maturity": "production",
+      "maxDuration": "Kling 4.0: 3-30 s (fal)",
+      "resolution": "hasta 4K (V3 en fal)",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Plataforma de consumidor kling.ai: ~6 generaciones/dia, 720p, marca de agua, cola de 45 min a 2 h; SIN API gratuita.",
+      "cost": "API de pago (Replicate, fal, Apiframe).",
+      "routes": [
+        {
+          "via": "apiframe",
+          "paid": true,
+          "modelId": "apiframe/kling-3.0",
+          "modelIdVerified": true,
+          "note": "ya integrado en el Gateway"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "kwaivgi/kling-v2.5-turbo-pro",
+          "modelIdVerified": true
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Kling V3 / 4.0"
+        }
+      ],
+      "notes": "La cuota gratuita del sitio web no es utilizable desde el Gateway.",
+      "unverified": [
+        "precio por segundo"
+      ],
+      "sources": [
+        "ZSKY",
+        "FAL",
+        "REPL",
+        "APIF"
+      ],
+      "status": {
+        "id": "kling",
+        "name": "Kling 2.5 / 3 / 4.0",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "apiframe",
+        "missing": [
+          "APIFRAME_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador apiframe implementado; falta: APIFRAME_API_KEYS."
+      }
+    },
+    {
+      "id": "seedance",
+      "name": "Seedance 1 / 1.5 / 2.0 / 2.5",
+      "vendor": "ByteDance",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "advertising_product",
+        "complex_motion"
+      ],
+      "tier": "S",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "720p+",
+      "nativeAudio": true,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota gratuita verificada.",
+      "cost": "fal Seedance 2.0: 0.3034 USD/s (720p con audio).",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "bytedance/seedance-1-pro",
+          "modelIdVerified": true
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false
+        },
+        {
+          "via": "openrouter",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Seedance 2.5 / 2.0 Mini"
+        }
+      ],
+      "notes": "Seedance 2.5 via BytePlus ModelArk (no disponible en EE. UU. segun un articulo).",
+      "unverified": [
+        "duracion",
+        "precio de otras versiones"
+      ],
+      "sources": [
+        "FAL",
+        "REPL",
+        "OR"
+      ],
+      "status": {
+        "id": "seedance",
+        "name": "Seedance 1 / 1.5 / 2.0 / 2.5",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "veo-3.1",
+      "name": "Veo 3.1 (+ Fast / Lite)",
+      "vendor": "Google",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic",
+        "documentary_historical",
+        "horror",
+        "environments",
+        "humans_faces"
+      ],
+      "tier": "S",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "hasta 1080p+",
+      "nativeAudio": true,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario (SynthID)",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota gratuita verificada.",
+      "cost": "API 0.05-0.60 USD/s; fal 0.20 (sin audio) / 0.40 (con audio) USD/s.",
+      "routes": [
+        {
+          "via": "apiframe",
+          "paid": true,
+          "modelId": "apiframe/veo-3",
+          "modelIdVerified": false,
+          "note": "ya integrado en el Gateway"
+        },
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "google/veo-3.1",
+          "modelIdVerified": true
+        },
+        {
+          "via": "openrouter",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Veo 3.1 Fast/Lite"
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false
+        }
+      ],
+      "notes": "Horror/documental: sin modelo dedicado; se logra por prompt y estilo en un generalista fuerte.",
+      "unverified": [
+        "duracion",
+        "resolucion exacta"
+      ],
+      "sources": [
+        "FAL",
+        "REPL",
+        "OR"
+      ],
+      "status": {
+        "id": "veo-3.1",
+        "name": "Veo 3.1 (+ Fast / Lite)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "apiframe",
+        "missing": [
+          "APIFRAME_API_KEYS",
+          "id de modelo verificado (el del catalogo no esta confirmado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador apiframe implementado; falta: APIFRAME_API_KEYS; id de modelo verificado (el del catalogo no esta confirmado)."
+      }
+    },
+    {
+      "id": "gemini-omni",
+      "name": "Gemini Omni 1.1/1.2 Flash (video)",
+      "vendor": "Google",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "v2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": true,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota gratuita verificada.",
+      "cost": "Facturado por tokens (OpenRouter).",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "google/gemini-omni-1.2-flash",
+          "modelIdVerified": true
+        },
+        {
+          "via": "openrouter",
+          "paid": true,
+          "modelIdVerified": false
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion",
+        "precio efectivo por clip"
+      ],
+      "sources": [
+        "REPL",
+        "OR"
+      ],
+      "status": {
+        "id": "gemini-omni",
+        "name": "Gemini Omni 1.1/1.2 Flash (video)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "runway-gen-4.5",
+      "name": "Runway Gen-4.5",
+      "vendor": "Runway",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "v2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "advertising_product",
+        "complex_motion"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Saldo inicial unico con marca de agua (APIF); las generaciones gratuitas terminaron segun ZSKY.",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "runwayml/gen-4.5",
+          "modelIdVerified": true
+        },
+        {
+          "via": "apiframe",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Gen-4 ya integrado"
+        }
+      ],
+      "unverified": [
+        "precio",
+        "duracion"
+      ],
+      "sources": [
+        "REPL",
+        "APIF",
+        "ZSKY"
+      ],
+      "status": {
+        "id": "runway-gen-4.5",
+        "name": "Runway Gen-4.5",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "luma-ray-3.2",
+      "name": "Luma Ray 3.2 / Dream Machine",
+      "vendor": "Luma AI",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "environments",
+        "realistic"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "720p en el plan gratis",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Web: ~10 generaciones/mes, 720p, con marca de agua (ZSKY); sin API gratuita.",
+      "cost": "API de pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "luma/ray-3.2",
+          "modelIdVerified": true
+        },
+        {
+          "via": "apiframe",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Ray 2 ya integrado"
+        }
+      ],
+      "unverified": [
+        "precio API"
+      ],
+      "sources": [
+        "REPL",
+        "ZSKY"
+      ],
+      "status": {
+        "id": "luma-ray-3.2",
+        "name": "Luma Ray 3.2 / Dream Machine",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "pixverse",
+      "name": "PixVerse v4 - v6",
+      "vendor": "PixVerse",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "anime_cartoon",
+        "cinematic",
+        "advertising_product"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "720p+",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota gratuita verificada.",
+      "cost": "fal PixVerse V6: 0.06 USD/s (720p).",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "pixverse/pixverse-v5",
+          "modelIdVerified": false,
+          "note": "v5 destacada para anime segun el listado"
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false
+        }
+      ],
+      "unverified": [
+        "id exacto en Replicate"
+      ],
+      "sources": [
+        "REPL",
+        "FAL"
+      ],
+      "status": {
+        "id": "pixverse",
+        "name": "PixVerse v4 - v6",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS",
+          "id de modelo verificado (el del catalogo no esta confirmado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS; id de modelo verificado (el del catalogo no esta confirmado). Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "vidu",
+      "name": "Vidu Q3 / Q4",
+      "vendor": "Shengshu",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "r2v"
+      ],
+      "specialties": [
+        "anime_cartoon",
+        "characters_creatures",
+        "cinematic"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota gratuita verificada.",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "vidu/q3-pro",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "precio",
+        "especialidad real en anime"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "vidu",
+        "name": "Vidu Q3 / Q4",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "grok-imagine-video",
+      "name": "Grok Imagine Video (1.0 / 1.5)",
+      "vendor": "xAI",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": true,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "El video gratuito de Grok termino segun ZSKY.",
+      "cost": "fal 0.05-0.07 USD/s.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "xai/grok-imagine-video",
+          "modelIdVerified": true
+        },
+        {
+          "via": "openrouter",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "Grok Imagine Video 1.5 Lite"
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "resolucion"
+      ],
+      "sources": [
+        "REPL",
+        "FAL",
+        "OR",
+        "ZSKY"
+      ],
+      "status": {
+        "id": "grok-imagine-video",
+        "name": "Grok Imagine Video (1.0 / 1.5)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "happyhorse",
+      "name": "HappyHorse 1.0 / 1.1",
+      "vendor": "Alibaba",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "720p+",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota gratuita verificada.",
+      "cost": "fal 0.14 USD/s (720p).",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "alibaba/happyhorse-1.0",
+          "modelIdVerified": true
+        },
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false
+        }
+      ],
+      "unverified": [
+        "duracion"
+      ],
+      "sources": [
+        "REPL",
+        "FAL"
+      ],
+      "status": {
+        "id": "happyhorse",
+        "name": "HappyHorse 1.0 / 1.1",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "pika-h3-flex",
+      "name": "Pika H3 Flex",
+      "vendor": "Pika",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "advertising_product"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Web gratis: ~3 generaciones/dia, 720p y marca de agua grande (ZSKY); sin API gratuita.",
+      "cost": "API ~2.10 USD/min (AA).",
+      "routes": [],
+      "notes": "Elo AA 1120.",
+      "unverified": [
+        "via de API",
+        "duracion"
+      ],
+      "sources": [
+        "AA",
+        "ZSKY"
+      ],
+      "status": {
+        "id": "pika-h3-flex",
+        "name": "Pika H3 Flex",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": true,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    },
+    {
+      "id": "leonardo-motion-2",
+      "name": "Leonardo Motion 2.0",
+      "vendor": "Leonardo.Ai",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "i2v"
+      ],
+      "specialties": [
+        "animation_2d_3d",
+        "fantasy_scifi"
+      ],
+      "tier": "B",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "720p",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Web: ~150 tokens/dia, movimiento muy limitado (ZSKY).",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "leonardoai/motion-2.0",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "precio"
+      ],
+      "sources": [
+        "REPL",
+        "ZSKY"
+      ],
+      "status": {
+        "id": "leonardo-motion-2",
+        "name": "Leonardo Motion 2.0",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "prunaai-p-video",
+      "name": "P-Video (familia PrunaAI)",
+      "vendor": "PrunaAI",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v",
+        "talking",
+        "r2v"
+      ],
+      "specialties": [
+        "talking_avatar",
+        "advertising_product"
+      ],
+      "tier": "B",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "unknown",
+      "freeAccess": "Sin cuota verificada.",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "prunaai/p-video*: id exacto sin verificar"
+        }
+      ],
+      "unverified": [
+        "id",
+        "duracion",
+        "precio"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "prunaai-p-video",
+        "name": "P-Video (familia PrunaAI)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS",
+          "id de modelo verificado (el del catalogo no esta confirmado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS; id de modelo verificado (el del catalogo no esta confirmado). Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "flux-3-video",
+      "name": "FLUX 3 Video",
+      "vendor": "Black Forest Labs",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic",
+        "realistic"
+      ],
+      "tier": "A",
+      "maturity": "experimental",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "unknown",
+      "freeAccess": "Sin cuota verificada.",
+      "cost": "De pago (fal).",
+      "routes": [
+        {
+          "via": "fal",
+          "paid": true,
+          "modelIdVerified": false,
+          "note": "recien anadido segun fal"
+        }
+      ],
+      "unverified": [
+        "todo salvo existencia"
+      ],
+      "sources": [
+        "FAL"
+      ],
+      "status": {
+        "id": "flux-3-video",
+        "name": "FLUX 3 Video",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "fal",
+        "missing": [
+          "VF_VIDEO_ENGINES debe incluir \"fal\" (activacion expresa)",
+          "VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto)",
+          "FAL_KEY",
+          "FAL_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)"
+        ],
+        "paid": true,
+        "reason": "Adaptador fal implementado; falta: VF_VIDEO_ENGINES debe incluir \"fal\" (activacion expresa); VF_ALLOW_PAID_VIDEO_ENGINES=1 (autorizacion explicita de gasto); FAL_KEY; FAL_VIDEO_MODEL (id exacto del modelo en ese proveedor; el del catalogo no esta verificado)."
+      }
+    },
+    {
+      "id": "veed-fabric",
+      "name": "VEED Fabric 1.0 (avatar hablante)",
+      "vendor": "VEED",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "talking"
+      ],
+      "specialties": [
+        "talking_avatar",
+        "humans_faces",
+        "advertising_product"
+      ],
+      "tier": "B",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "conditional",
+      "freeAccess": "Sin cuota verificada.",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "veed/fabric-1.0",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "precio"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "veed-fabric",
+        "name": "VEED Fabric 1.0 (avatar hablante)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "dreamactor-m2",
+      "name": "DreamActor M2.0 (transferencia de movimiento)",
+      "vendor": "ByteDance",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "v2v"
+      ],
+      "specialties": [
+        "characters_creatures",
+        "humans_faces",
+        "animation_2d_3d"
+      ],
+      "tier": "A",
+      "maturity": "production",
+      "maxDuration": "unknown",
+      "resolution": "unknown",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "servicio propietario",
+      "commercialUse": "unknown",
+      "freeAccess": "Sin cuota verificada.",
+      "cost": "De pago.",
+      "routes": [
+        {
+          "via": "replicate",
+          "paid": true,
+          "modelId": "bytedance/dreamactor-m2.0",
+          "modelIdVerified": true
+        }
+      ],
+      "unverified": [
+        "duracion",
+        "precio"
+      ],
+      "sources": [
+        "REPL"
+      ],
+      "status": {
+        "id": "dreamactor-m2",
+        "name": "DreamActor M2.0 (transferencia de movimiento)",
+        "state": "ready_to_connect",
+        "group": "preparados_para_conectar",
+        "adapter": "replicate",
+        "missing": [
+          "REPLICATE_API_KEYS"
+        ],
+        "paid": true,
+        "reason": "Adaptador replicate implementado; falta: REPLICATE_API_KEYS. Aviso: el esquema de entrada de este modelo en Replicate no esta verificado; puede requerir ajustes."
+      }
+    },
+    {
+      "id": "sora-2",
+      "name": "Sora 2",
+      "vendor": "OpenAI",
+      "repoVerified": false,
+      "availability": [
+        "commercial"
+      ],
+      "kinds": [
+        "t2v",
+        "i2v"
+      ],
+      "specialties": [
+        "cinematic"
+      ],
+      "tier": "S",
+      "maturity": "discontinued",
+      "maxDuration": "n/a",
+      "resolution": "n/a",
+      "nativeAudio": false,
+      "vram": "n/a (servicio alojado; no se autoaloja)",
+      "license": "n/a",
+      "commercialUse": "unknown",
+      "freeAccess": "Descontinuado: app cerrada el 2026-04-26 y API apagada el 2026-09-24 segun las fuentes.",
+      "cost": "n/a",
+      "routes": [],
+      "notes": "Descartado.",
+      "unverified": [],
+      "sources": [
+        "APIF",
+        "FAL"
+      ],
+      "status": {
+        "id": "sora-2",
+        "name": "Sora 2",
+        "state": "researched",
+        "group": "investigados",
+        "missing": [],
+        "paid": true,
+        "reason": "Investigado: aun no hay adaptador utilizable para este motor (requiere desarrollo y validacion)."
+      }
+    }
+  ],
+  "sources": {
+    "AA": {
+      "title": "Artificial Analysis · open-weights text-to-video leaderboard",
+      "url": "https://artificialanalysis.ai/video/leaderboard/text-to-video/open-weights",
+      "retrieved": "2026-12-09"
+    },
+    "VD": {
+      "title": "videodubber · open-source video generators list (2 Dec 2026)",
+      "retrieved": "2026-12-09"
+    },
+    "TC": {
+      "title": "Thunder Compute · open-source video models guide",
+      "retrieved": "2026-12-09"
+    },
+    "HFG": {
+      "title": "dev.to · Top text-to-video models on Hugging Face",
+      "url": "https://dev.to/czmilo/2026-complete-guide-top-text-to-video-models-on-huggingface-49p2",
+      "retrieved": "2026-12-09"
+    },
+    "REPL": {
+      "title": "Replicate · coleccion text-to-video",
+      "url": "https://replicate.com/collections/text-to-video",
+      "retrieved": "2026-12-09"
+    },
+    "FAL": {
+      "title": "fal.ai · best text-to-video APIs 2026",
+      "url": "https://fal.ai/learn/tools/best-text-to-video-apis-2026",
+      "retrieved": "2026-10-26"
+    },
+    "OR": {
+      "title": "OpenRouter · video generation API + coleccion de modelos",
+      "url": "https://openrouter.ai/collections/video-models",
+      "retrieved": "2026-12-09"
+    },
+    "HFIP": {
+      "title": "Hugging Face Inference Providers · text-to-video",
+      "url": "https://huggingface.co/docs/inference-providers/en/tasks/text-to-video",
+      "retrieved": "2026-11-08"
+    },
+    "ANISORA": {
+      "title": "bilibili/Index-anisora",
+      "url": "https://github.com/bilibili/Index-anisora",
+      "retrieved": "2026-12-09"
+    },
+    "HOLO": {
+      "title": "yihao-meng/HoloCine",
+      "url": "https://github.com/yihao-meng/HoloCine",
+      "retrieved": "2026-12-09"
+    },
+    "ECHO": {
+      "title": "jd-opensource/JoyAI-Echo",
+      "url": "https://github.com/jd-opensource/JoyAI-Echo",
+      "retrieved": "2026-12-09"
+    },
+    "SANA": {
+      "title": "NVIDIA SANA-Video",
+      "url": "https://nvlabs.github.io/Sana/Video",
+      "retrieved": "2026-12-10"
+    },
+    "LTXG": {
+      "title": "LTX · guia de modelos de video open source",
+      "url": "https://ltx.io/blog/open-source-video-generation-models-guide",
+      "retrieved": "2026-12-09"
+    },
+    "APIF": {
+      "title": "Apiframe · free AI video generation API 2026",
+      "url": "https://apiframe.ai/blog/free-ai-video-generation-api-2026",
+      "retrieved": "2026-12-09"
+    },
+    "NOVAI": {
+      "title": "dev.to · NovAI free image/video API (autor con conflicto de interes declarado)",
+      "url": "https://dev.to/vvvvking/a-genuinely-free-ai-video-image-generation-api-no-credit-card-with-working-python-code-24n5",
+      "retrieved": "2026-12-09"
+    },
+    "ZSKY": {
+      "title": "dev.to · honest guide to free AI video generators (April 2026)",
+      "url": "https://dev.to/zsky/the-honest-developers-guide-which-free-ai-video-generator-actually-works-in-april-2026-2478",
+      "retrieved": "2026-11-01"
+    },
+    "WAN3": {
+      "title": "dev.to · Wan 3.0 review",
+      "url": "https://dev.to/shisan_hua_b8097e577bfdc5/wan-30-ai-video-generator-review-open-source-features-pricing-and-how-it-compares-to-sora-37n9",
+      "retrieved": "2026-12-09"
+    },
+    "SKY2": {
+      "title": "Decrypt · SkyReels V2",
+      "url": "https://decrypt.co/es/316127/skyreels-v2-rompe-limites-temporales-generador-de-video-de-ia-crea-contenido-infinito-sin-degradacion/",
+      "retrieved": "2026-12-09"
+    },
+    "WS": {
+      "title": "WaveSpeedAI · documentacion y paginas de modelo",
+      "url": "https://wavespeed.ai/docs",
+      "retrieved": "2026-12-10"
+    }
+  }
+}

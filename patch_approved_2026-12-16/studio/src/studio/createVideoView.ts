@@ -1,0 +1,385 @@
+﻿// Logica pura del panel "Crear video" (sin React ni red). Se prueba con node --test.
+// Principio: el usuario solo ve opciones que SI se pueden usar con lo que eligio antes (tipo -> motor -> duracion).
+import type { EngineRecommendation, SceneSourceReport } from './enginesClient.ts';
+
+export type CreateKind = 't2v' | 'i2v';
+export type CreateAspect = '9:16' | '16:9';
+
+export interface EngineChoice {
+  key: string;
+  /** 'ai' = IA generativa; 'draft' = borrador tipografico local con FFmpeg (NO es IA). */
+  type: 'ai' | 'draft';
+  label: string;
+  provider: string;
+  model: string;
+  durations: number[];
+  note: string;
+  engineId?: string;
+  /** true solo si existe un vídeo real de este motor verificado por una persona (estado verified_generation). */
+  verified?: boolean;
+}
+
+/** Animacion de una imagen con zoom lento (FFmpeg local). Solo se ofrece con imagen: sin ella el motor local produce un fondo vacio. */
+export const DRAFT_CHOICE: EngineChoice = {
+  key: 'draft:ffmpeg_local/stock-kenburns',
+  type: 'draft',
+  label: 'Animación con zoom (FFmpeg, sin IA)',
+  provider: 'ffmpeg_local',
+  model: 'ffmpeg_local/stock-kenburns',
+  durations: [4, 5, 8, 12],
+  note: 'Mueve tu imagen con un zoom lento. NO es vídeo generado por IA.',
+};
+
+/** Duraciones ofrecidas para motores de IA: el Gateway no publica las exactas, el motor puede ajustarlas. */
+export const AI_DURATIONS = [4, 5, 8];
+
+export function buildChoices(recs: EngineRecommendation[], ffmpegReady: boolean, kind: CreateKind = 't2v'): EngineChoice[] {
+  const out: EngineChoice[] = [];
+  for (const r of recs) {
+    if (!r.route || !r.route.model || r.route.paid) continue; // presupuesto 0: nunca se ofrece una via de pago
+    out.push({
+      key: `ai:${r.engineId}`,
+      type: 'ai',
+      label: r.name.replace(/\s*\([^)]*\)\s*$/, ''),
+      provider: r.route.via,
+      model: r.route.model,
+      durations: AI_DURATIONS,
+      note: 'Conectado y sin coste por llamada',
+      engineId: r.engineId,
+      verified: r.state === 'verified_generation',
+    });
+  }
+  if (ffmpegReady && kind === 'i2v') out.push(DRAFT_CHOICE);
+  return out;
+}
+
+/** "Automatico": el mejor motor de IA conectado. El borrador sin IA nunca se elige solo. */
+export function autoChoice(choices: EngineChoice[]): EngineChoice | undefined {
+  return choices.find((c) => c.type === 'ai');
+}
+
+export function resolveChoice(choices: EngineChoice[], selectedKey: 'auto' | string): EngineChoice | undefined {
+  if (selectedKey === 'auto') return autoChoice(choices);
+  return choices.find((c) => c.key === selectedKey);
+}
+
+export function clampDuration(choice: EngineChoice | undefined, wanted: number): number {
+  const list = choice?.durations?.length ? choice.durations : AI_DURATIONS;
+  if (list.includes(wanted)) return wanted;
+  return list.reduce((best, d) => (Math.abs(d - wanted) < Math.abs(best - wanted) ? d : best), list[0]);
+}
+
+export interface SubmitCheck {
+  ok: boolean;
+  reason?: string;
+}
+
+/** Imagen aceptada: dirección https o un archivo ya subido al Gateway. */
+export function isUsableImageRef(ref: string): boolean {
+  const r = ref.trim();
+  return /^https:\/\/\S+$/i.test(r) || /^\/v1\/media\/uploads\/[A-Za-z0-9._-]+$/.test(r);
+}
+
+export function canSubmit(prompt: string, kind: CreateKind, imageUrl: string, choice: EngineChoice | undefined): SubmitCheck {
+  if (!choice) return { ok: false, reason: 'No hay ningún motor disponible para esta opción.' };
+  if (prompt.trim().length < 4) return { ok: false, reason: 'Describe el vídeo con al menos 4 caracteres.' };
+  if (kind === 'i2v' && !isUsableImageRef(imageUrl)) return { ok: false, reason: 'Para animar una imagen, súbela o pega su dirección https.' };
+  return { ok: true };
+}
+
+export function originLabel(choice: EngineChoice | undefined): string {
+  if (!choice) return '';
+  return choice.type === 'ai' ? `Generado por IA · ${choice.label}${choice.verified ? '' : ' · motor aún sin verificar'}` : 'Animación sin IA · no es vídeo generado por IA';
+}
+
+export const SPLIT_MIN = 28;
+export const SPLIT_MAX = 70;
+export function clampSplit(pct: number): number {
+  if (!Number.isFinite(pct)) return 42;
+  return Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.round(pct)));
+}
+
+export interface JobSnapshot {
+  status: string;
+  qc?: unknown;
+}
+
+/** El QC puede llegar tras el estado final: se sigue consultando unas veces mas, con tope. */
+export function jobSettled(job: JobSnapshot, extraPolls: number, maxExtra = 4): boolean {
+  const terminal = job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled';
+  if (!terminal) return false;
+  if (job.status !== 'completed') return true;
+  return (job.qc !== undefined && job.qc !== null) || extraPolls >= maxExtra;
+}
+
+export interface EmptyAdvice {
+  title: string;
+  lines: string[];
+}
+
+/** Mensaje cuando no hay ningun motor de IA conectado: una explicacion y UNA siguiente accion. */
+export function emptyAdvice(nearest: Array<{ name: string; missing: string[] }>, ffmpegReady: boolean, kind: CreateKind): EmptyAdvice {
+  const lines: string[] = [];
+  if (nearest.length > 0) {
+    const n = nearest[0];
+    lines.push(`El más cercano a conectar es ${n.name.replace(/\s*\([^)]*\)\s*$/, '')}.${n.missing.length ? ` Le faltan ${n.missing.length} ajustes de configuración (el detalle está en «Motores»).` : ''}`);
+  }
+  if (!ffmpegReady) lines.push('Tampoco hay FFmpeg disponible para animar una imagen sin IA.');
+  else if (kind === 't2v') lines.push('Para crear desde un texto hace falta un motor de IA. Si tienes una imagen, elige «Animar una imagen» para moverla con zoom (sin IA).');
+  return { title: 'Ahora mismo no hay ningún motor de IA conectado', lines };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Modo "Guion -> video completo (sin IA)": produccion local del Gateway (POST /v1/render/produce-local).
+// Los limites reflejan LOCAL_PRODUCTION_LIMITS del Gateway; el Gateway es quien valida de verdad.
+// ---------------------------------------------------------------------------------------------------------
+export type CreateMode = 'single' | 'script';
+export type ScriptSubtitleStyle = 'hormozi' | 'minimalist' | 'gaming' | 'cinema';
+export type ScriptMood = 'auto' | 'neon_cyber' | 'cinematic' | 'warm_film' | 'dark_moody';
+
+export const SCRIPT_LIMITS = { minChars: 4, maxChars: 2400, wordsPerSecond: 2.7, minSceneSec: 3, maxSceneSec: 9 } as const;
+
+export const SCRIPT_SUBTITLE_STYLES: Array<{ id: ScriptSubtitleStyle; label: string }> = [
+  { id: 'hormozi', label: 'Grandes y de impacto' },
+  { id: 'minimalist', label: 'Discretos' },
+  { id: 'gaming', label: 'Gaming' },
+  { id: 'cinema', label: 'Cine' },
+];
+
+export const SCRIPT_MOODS: Array<{ id: ScriptMood; label: string }> = [
+  { id: 'auto', label: 'Variado' },
+  { id: 'neon_cyber', label: 'Neón' },
+  { id: 'cinematic', label: 'Cine' },
+  { id: 'warm_film', label: 'Cálido' },
+  { id: 'dark_moody', label: 'Oscuro' },
+];
+
+export interface ScriptEstimate {
+  chars: number;
+  words: number;
+  /** Duracion aproximada (la real la decide el Gateway al dividir en escenas). */
+  approxSec: number;
+  tooLong: boolean;
+}
+
+export function estimateScript(script: string): ScriptEstimate {
+  const text = script.trim();
+  const words = text ? text.split(/\s+/).length : 0;
+  const approxSec = words === 0 ? 0 : Math.max(SCRIPT_LIMITS.minSceneSec, Math.round(words / SCRIPT_LIMITS.wordsPerSecond + 1.2));
+  return { chars: text.length, words, approxSec, tooLong: text.length > SCRIPT_LIMITS.maxChars };
+}
+
+export function canSubmitScript(script: string, online: boolean): SubmitCheck {
+  if (!online) return { ok: false, reason: 'Sin conexión con el Gateway.' };
+  const e = estimateScript(script);
+  if (e.chars < SCRIPT_LIMITS.minChars) return { ok: false, reason: 'Escribe el guion con al menos 4 caracteres.' };
+  if (e.tooLong) return { ok: false, reason: `El guion es demasiado largo (${e.chars} de ${SCRIPT_LIMITS.maxChars} caracteres).` };
+  return { ok: true };
+}
+
+/** Etiqueta honesta del resultado de la produccion local. */
+export const SCRIPT_ORIGIN_LABEL = 'Producción local con FFmpeg · sin IA · no es vídeo generado por IA';
+
+// ---------------------------------------------------------------------------------------------------------
+// Editor de escenas: de donde sale la imagen de cada escena.
+// ---------------------------------------------------------------------------------------------------------
+export type SceneSource = 'text' | 'upload' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto';
+
+export interface SceneEdit {
+  source: SceneSource;
+  /** upload: archivo ya subido al Gateway y su tipo. */
+  uploadUrl?: string;
+  uploadKind?: 'image' | 'video';
+  uploadName?: string;
+  /** Clip importado por la ruta generativa (Kaggle): el Gateway lo etiqueta como vídeo generado por IA. */
+  generated?: boolean;
+  /** stock: busqueda (vacio = se usa el texto de la escena). */
+  query?: string;
+  /** ai / ai_image / auto: descripcion visual (vacio = se usa el texto de la escena). */
+  prompt?: string;
+}
+
+export const SOURCE_LABELS: Record<SceneSource, string> = {
+  text: 'Solo texto',
+  upload: 'Mi imagen o clip',
+  stock: 'Stock / archivo público',
+  ai: 'Vídeo IA (GPU)',
+  ai_image: 'Imagen IA + movimiento',
+  stickman: 'Animación de palitos',
+  auto: 'Automático',
+};
+
+export function emptyEdit(): SceneEdit {
+  return { source: 'text' };
+}
+
+/** Mantiene lo ya elegido cuando el guion cambia y el numero de escenas cambia. */
+export function resizeEdits(prev: SceneEdit[], count: number): SceneEdit[] {
+  return Array.from({ length: count }, (_, i) => prev[i] ?? emptyEdit());
+}
+
+export type SceneMediaItem = { kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; prompt?: string; generated?: boolean } | null;
+
+/** Convierte lo elegido en el cuerpo de la API. Una subida a medias (sin archivo) cuenta como "solo texto". */
+export function buildSceneMedia(edits: SceneEdit[]): SceneMediaItem[] | undefined {
+  const items: SceneMediaItem[] = edits.map((e) => {
+    if (e.source === 'upload') return e.uploadUrl && e.uploadKind ? { kind: e.uploadKind, url: e.uploadUrl, ...(e.generated && e.uploadKind === 'video' ? { generated: true } : {}) } : null;
+    if (e.source === 'stock') return { kind: 'stock', query: e.query?.trim() || undefined };
+    if (e.source === 'ai' || e.source === 'ai_image' || e.source === 'auto') return { kind: e.source, prompt: e.prompt?.trim() || undefined };
+    if (e.source === 'stickman') return { kind: 'stickman' };
+    return null;
+  });
+  return items.some((x) => x !== null) ? items : undefined;
+}
+
+/** Aplica los clips importados (ruta generativa) a las escenas correspondientes; las demás escenas no se tocan. */
+export function applyImportedClips(edits: SceneEdit[], clips: Array<{ scene: number; url: string }>): SceneEdit[] {
+  const byScene = new Map(clips.map((c) => [c.scene, c]));
+  return edits.map((e, i) => {
+    const c = byScene.get(i + 1);
+    return c ? { source: 'upload' as const, uploadUrl: c.url, uploadKind: 'video' as const, uploadName: `clip_${String(i + 1).padStart(2, '0')}.mp4 (IA)`, generated: true } : e;
+  });
+}
+
+export function countSources(edits: SceneEdit[]): { upload: number; stock: number; ai: number; aiImage: number; auto: number } {
+  return {
+    upload: edits.filter((e) => e.source === 'upload' && e.uploadUrl).length,
+    stock: edits.filter((e) => e.source === 'stock').length,
+    ai: edits.filter((e) => e.source === 'ai').length,
+    aiImage: edits.filter((e) => e.source === 'ai_image').length,
+    auto: edits.filter((e) => e.source === 'auto').length,
+  };
+}
+
+/** Avisos antes de producir (limites del Gateway) para no descubrirlos tras esperar. */
+export function sceneWarnings(edits: SceneEdit[], aiAvailable: boolean, aiImageAvailable = true): string[] {
+  const c = countSources(edits);
+  const out: string[] = [];
+  if (c.stock > 8) out.push('Máximo 8 escenas con stock por vídeo.');
+  if (c.ai > 4) out.push('Máximo 4 escenas con IA por vídeo.');
+  if (c.ai > 0 && !aiAvailable) out.push('No hay ningún motor de IA gratuito conectado: esas escenas saldrán como texto y se te dirá el motivo.');
+  if (c.aiImage > 8) out.push('Máximo 8 escenas con imagen IA por vídeo.');
+  if (c.aiImage > 0 && !aiImageAvailable) out.push('La imagen IA no está configurada (Cloudflare) o se agotó el cupo de hoy: esas escenas saldrán como texto y se te dirá el motivo.');
+  if (edits.some((e) => e.source === 'upload' && !e.uploadUrl)) out.push('Hay escenas con «Mi imagen o clip» sin archivo: saldrán como texto.');
+  return out;
+}
+
+const USED_LABELS: Record<SceneSourceReport['used'], string> = {
+  text: 'texto animado',
+  image: 'tu imagen',
+  video: 'tu clip',
+  stock_video: 'vídeo de stock',
+  stock_photo: 'foto de stock',
+  ai: 'vídeo generado por IA',
+  ai_image: 'imagen generada por IA con movimiento 2.5D (no es vídeo IA)',
+  animation: 'animación de palitos (Stickman Video Director, en tu PC)',
+};
+
+const STEP_LABELS: Record<NonNullable<SceneSourceReport['attempts']>[number]['step'], string> = { ai_video: 'vídeo IA', ai_image: 'imagen IA', stock: 'stock', stickman: 'palitos', text: 'texto' };
+
+/** Una linea por escena para el resultado; si hubo sustitucion la dice con el motivo. */
+export function describeSceneReport(r: SceneSourceReport): string {
+  const base = `Escena ${r.scene}: ${USED_LABELS[r.used]}`;
+  if (r.fallbackReason) return `${base} (pediste ${SOURCE_LABELS[r.requested === 'image' || r.requested === 'video' ? 'upload' : (r.requested as SceneSource)].toLowerCase()}, pero ${r.fallbackReason})`;
+  const failed = (r.attempts || []).filter((a) => !a.ok);
+  const prior = failed.length ? ` · antes falló: ${failed.map((a) => STEP_LABELS[a.step]).join(', ')}` : '';
+  return r.credit ? `${base} · ${r.credit}${prior}` : `${base}${prior}`;
+}
+
+/** Etiqueta honesta del resultado segun lo que realmente se uso. */
+export function scriptOriginLabel(reports: SceneSourceReport[] | undefined, aiUsed: boolean | undefined): string {
+  if (!reports || reports.length === 0) return SCRIPT_ORIGIN_LABEL;
+  const ai = reports.filter((r) => r.used === 'ai').length;
+  const aiImg = reports.filter((r) => r.used === 'ai_image').length;
+  const anim = reports.filter((r) => r.used === 'animation').length;
+  const real = reports.filter((r) => r.used !== 'text' && r.used !== 'ai' && r.used !== 'ai_image' && r.used !== 'animation').length;
+  const text = reports.filter((r) => r.used === 'text').length;
+  const tail = `${real ? `, ${real} con imagen o clip real` : ''}${anim ? `, ${anim} con animación de palitos` : ''}${text ? `, ${text} de texto` : ''}`;
+  const imgPart = aiImg ? `, ${aiImg} ${aiImg === 1 ? 'imagen' : 'imágenes'} IA animada${aiImg === 1 ? '' : 's'} (2.5D, no es vídeo IA)` : '';
+  if (aiUsed && ai > 0) return `Mezcla · ${ai} escena${ai === 1 ? '' : 's'} de vídeo generado por IA${imgPart}${tail}`;
+  if (aiImg > 0) return `Mezcla · ${aiImg} ${aiImg === 1 ? 'imagen generada' : 'imágenes generadas'} por IA con movimiento 2.5D (no es vídeo generado por IA)${tail}`;
+  if (real > 0 || anim > 0) return `Producción local con FFmpeg · ${[real ? `${real} escena${real === 1 ? '' : 's'} con imagen o clip real` : '', anim ? `${anim} con animación de palitos` : '', text ? `${text} de texto` : ''].filter(Boolean).join(', ')} · sin IA`;
+  return SCRIPT_ORIGIN_LABEL;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Plantillas de guion y recuerdo de ajustes
+// ---------------------------------------------------------------------------------------------------------
+export interface ScriptTemplate {
+  id: string;
+  label: string;
+  script: string;
+}
+
+/** Estructuras de guion cortas para redes. Los corchetes [así] son huecos que la persona debe rellenar. */
+export const SCRIPT_TEMPLATES: ScriptTemplate[] = [
+  {
+    id: 'consejos',
+    label: 'Gancho + 3 consejos',
+    script: '¿Quieres [resultado que busca tu público]? Te doy tres consejos que sí funcionan. Primero: [consejo uno]. Segundo: [consejo dos]. Tercero: [consejo tres]. Guárdalo y sígueme para más.',
+  },
+  {
+    id: 'errores',
+    label: '3 errores comunes',
+    script: 'Tres errores que te hacen fallar en [tema]. Error uno: [error uno]. Error dos: [error dos]. Error tres: [error tres]. Corrígelos hoy y notarás la diferencia.',
+  },
+  {
+    id: 'historia',
+    label: 'Mini historia',
+    script: 'Hace [tiempo] yo estaba [situación difícil]. Probé [lo que hiciste] y no funcionó al principio. Entonces cambié [la clave del cambio]. Hoy [resultado]. Si estás igual, empieza por ahí.',
+  },
+  {
+    id: 'antes_despues',
+    label: 'Antes y después',
+    script: 'Antes: [cómo era tu situación]. El problema: [qué fallaba]. La solución: [qué hiciste]. Después: [cómo es ahora]. Cuéntame si quieres que explique el proceso completo.',
+  },
+  {
+    id: 'producto',
+    label: 'Presentar un producto',
+    script: 'Te presento [producto]. Sirve para [problema que resuelve]. Lo mejor: [ventaja principal]. Cuesta [precio o forma de acceder]. Pruébalo y cuéntame qué te parece.',
+  },
+];
+
+/** Huecos [así] sin rellenar: se avisa antes de producir para no publicar «[consejo uno]» por error. */
+export function placeholderCount(script: string): number {
+  return (script.match(/\[[^\]\n]{1,80}\]/g) || []).length;
+}
+
+export interface ScriptPrefs {
+  subStyle: ScriptSubtitleStyle;
+  mood: ScriptMood;
+  withMusic: boolean;
+  withVoice: boolean;
+  cta: string;
+  handle: string;
+  aspect: CreateAspect;
+}
+
+export const DEFAULT_SCRIPT_PREFS: ScriptPrefs = { subStyle: 'hormozi', mood: 'auto', withMusic: true, withVoice: false, cta: '', handle: '', aspect: '9:16' };
+
+/** Lee los ajustes guardados con validacion estricta: un valor raro vuelve al valor por defecto, nunca rompe el panel. */
+export function parseScriptPrefs(raw: string | null | undefined): ScriptPrefs {
+  const d = DEFAULT_SCRIPT_PREFS;
+  if (!raw) return { ...d };
+  let o: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...d };
+    o = parsed as Record<string, unknown>;
+  } catch {
+    return { ...d };
+  }
+  const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback);
+  const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+  return {
+    subStyle: pick(o.subStyle, SCRIPT_SUBTITLE_STYLES.map((x) => x.id), d.subStyle),
+    mood: pick(o.mood, SCRIPT_MOODS.map((x) => x.id), d.mood),
+    withMusic: typeof o.withMusic === 'boolean' ? o.withMusic : d.withMusic,
+    withVoice: typeof o.withVoice === 'boolean' ? o.withVoice : d.withVoice,
+    cta: text(o.cta, 80),
+    handle: text(o.handle, 40),
+    aspect: pick(o.aspect, ['9:16', '16:9'] as const, d.aspect),
+  };
+}
+
+

@@ -1,0 +1,11 @@
+{
+  "host": "127.0.0.1",
+  "port": 8788,
+  "gatewayUrl": "http://127.0.0.1:8787",
+  "allowedOrigins": [],
+  "approvalTtlSec": 600,
+  "tokenMaxTtlSec": 604800,
+  "limits": { "rateCapacity": 60, "rateRefillPerSec": 1, "maxConcurrentProcesses": 3, "maxProcessesPerRole": 2, "defaultTimeoutSec": 120, "maxTimeoutSec": 900 },
+  "executables": {},
+  "roles": {}
+}

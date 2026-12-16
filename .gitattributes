@@ -1,0 +1,10 @@
+# Fin de línea consistente. Los scripts de Windows deben quedar siempre con CRLF.
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.wav binary

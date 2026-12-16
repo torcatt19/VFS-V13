@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Viral Factory Studio</title>
+    <link rel="stylesheet" href="vf-tokens.css" />
+    <style>
+      /* Variables locales → tokens comunes de Viral Factory (vf-tokens.css), los mismos del Web Studio. */
+      :root {
+        --bg: var(--vf-bg);
+        --bg-subtle: var(--vf-panel);
+        --surface: var(--vf-card);
+        --surface-hover: var(--vf-raised);
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --text: var(--vf-text);
+        --text-secondary: var(--vf-subtle);
+        --text-muted: var(--vf-muted);
+        --accent: var(--vf-accent);
+        --accent-hover: var(--vf-accent-strong);
+        --on-accent: var(--vf-on-accent);
+        --ok: var(--vf-ok);
+        --warn: var(--vf-warn);
+        --err: var(--vf-danger);
+        --font-sans: var(--vf-font-sans);
+        --font-mono: var(--vf-font-mono);
+        --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      * { box-sizing: border-box; }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 400 12.5px/1.4 var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        overflow: hidden;
+      }
+
+      body {
+        width: 800px;
+        height: 600px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      body.drawer-mode {
+        width: 100vw;
+        height: 100vh;
+      }
+
+      body.drawer-mode .topbar {
+        display: none;
+      }
+
+      .topbar {
+        height: 42px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 10px;
+        background: var(--bg-subtle);
+        border-bottom: 1px solid var(--border);
+        user-select: none;
+      }
+
+      .top-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+      }
+
+      .top-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .brand-mark {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: var(--accent);
+        color: var(--on-accent);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font: 700 10.5px/1 var(--font-sans);
+        flex-shrink: 0;
+      }
+
+      .brand-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .feed-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 1 190px;
+        min-width: 0;
+        padding: 4px 8px;
+        border-radius: 7px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        font-size: 11px;
+        color: var(--text-secondary);
+        overflow: hidden;
+      }
+
+      .feed-chip-kind {
+        color: var(--vf-accent);
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+
+      .feed-chip-title {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 8px;
+        border-radius: 7px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        font: 500 11px/1.2 var(--font-mono);
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--text-muted);
+        flex-shrink: 0;
+      }
+
+      .dot.ok { background: var(--ok); }
+      .dot.warn { background: var(--warn); }
+      .dot.err { background: var(--err); }
+
+      button {
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 7px;
+        padding: 5px 9px;
+        font: 600 11.5px/1.2 var(--font-sans);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+      }
+
+      button:hover:not(:disabled) {
+        background: var(--surface-hover);
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+
+      button.primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+        border-color: var(--accent-hover);
+      }
+
+      button.ghost {
+        background: transparent;
+        border-color: var(--border);
+        color: var(--text-secondary);
+        font-weight: 500;
+      }
+
+      button.ghost:hover:not(:disabled) {
+        background: var(--surface);
+        color: var(--text);
+      }
+
+      button.active-tab {
+        background: rgba(34, 211, 238, 0.18);
+        border-color: var(--accent);
+        color: var(--vf-text);
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        background: #07090e;
+        overflow: hidden;
+      }
+
+      #vf-studio-iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+        background: var(--vf-bg);
+      }
+
+      .toast-bar {
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        z-index: 35;
+        max-width: calc(100% - 24px);
+        padding: 7px 11px;
+        border-radius: 8px;
+        background: rgba(15, 18, 26, 0.94);
+        border: 1px solid var(--border-strong);
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+        display: none;
+      }
+
+      .toast-bar.visible {
+        display: block;
+      }
+
+      .offline-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 15;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: radial-gradient(circle at top, #151b2b 0%, var(--vf-bg) 68%);
+      }
+
+      .offline-overlay.visible {
+        display: flex;
+      }
+
+      .offline-card {
+        width: min(490px, 100%);
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-radius: 12px;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      }
+
+      .offline-card h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .offline-card p {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+
+      .code-box {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: #080a0f;
+        border: 1px solid var(--border);
+        font: 500 11.5px/1.4 var(--font-mono);
+        color: var(--vf-accent);
+        user-select: all;
+      }
+
+      .preset-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .direct-panel {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: none;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px;
+        overflow-y: auto;
+        background: linear-gradient(180deg, #0d1018 0%, var(--vf-bg) 100%);
+      }
+
+      .direct-panel.open {
+        display: flex;
+      }
+
+      .direct-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .direct-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .direct-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .settings-popover {
+        position: absolute;
+        top: 8px;
+        right: 10px;
+        z-index: 30;
+        width: min(370px, calc(100% - 20px));
+        max-height: calc(100% - 16px);
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-radius: 11px;
+        padding: 13px;
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        box-shadow: 0 20px 52px rgba(0, 0, 0, 0.72);
+      }
+
+      .settings-popover.open {
+        display: flex;
+      }
+
+      .popover-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .popover-title {
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .engines-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      .engine-item {
+        background: var(--bg-subtle);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 7px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .engine-label {
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      .engine-status {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .engine-status.online { color: var(--vf-ok); }
+      .engine-status.degraded { color: var(--vf-warn); }
+      .engine-status.disabled,
+      .engine-status.offline { color: var(--vf-danger); }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .field label {
+        font-size: 11px;
+        color: var(--text-secondary);
+        display: flex;
+        justify-content: space-between;
+      }
+
+      input[type="text"],
+      input[type="password"],
+      textarea,
+      select {
+        width: 100%;
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        padding: 7px 9px;
+        font: 400 12px/1.3 var(--font-sans);
+      }
+
+      textarea {
+        resize: vertical;
+        min-height: 62px;
+      }
+
+      input:focus,
+      textarea:focus,
+      select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+
+      .check-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11.5px;
+        color: var(--text-secondary);
+        cursor: pointer;
+      }
+
+      .meta {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .row-actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .video-preview-box {
+        width: 100%;
+        max-height: 220px;
+        border-radius: 8px;
+        background: #000;
+        border: 1px solid var(--border-strong);
+      }
+      .inventory { display:flex; flex-direction:column; gap:2px; font-size:11px; }
+      .inventory .inv-head { display:flex; justify-content:space-between; color:var(--vf-text,#e6edf6); font-weight:600; padding:2px 0; }
+      .inventory details { border-top:1px solid var(--border); }
+      .inventory summary { cursor:pointer; display:flex; justify-content:space-between; padding:3px 0; color:var(--vf-subtle,#b9c2d3); }
+      .inventory .inv-item { padding:2px 0 3px 10px; }
+      .inventory .inv-row { display:flex; justify-content:space-between; gap:6px; }
+      .inventory .inv-meta { color:var(--vf-muted,#8b95a7); }
+      .inventory .inv-state { font-family:ui-monospace,monospace; border:1px solid var(--border); border-radius:4px; padding:0 4px; white-space:nowrap; }
+      .inventory .st-ok { color:var(--vf-ok); } .inventory .st-acc { color:var(--vf-accent,#22D3EE); }
+      .inventory .st-warn { color:var(--vf-warn); } .inventory .st-off { color:var(--vf-muted,#8b95a7); } .inventory .st-err { color:var(--vf-danger); }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="top-left">
+        <span class="brand-mark">VF</span>
+        <span class="brand-title">Viral Factory <span style="color: var(--vf-accent)">Studio</span></span>
+        <div class="feed-chip" title="Contexto de la pestaña activa">
+          <span id="vf-tab-kind" class="feed-chip-kind">Feed</span>
+          <span id="vf-tab-title" class="feed-chip-title">Detectando pestaña...</span>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <button id="vf-capture-tab" class="primary" type="button" title="Enviar URL del video o canal actual al Web Studio embebido">
+          Sincronizar feed
+        </button>
+        <button id="vf-toggle-direct" class="ghost" type="button" title="Usar el Gateway directamente (Radar y vídeo IA), sin abrir el Studio">
+          Gateway
+        </button>
+        <span class="status-pill" title="Estado del Gateway local (:8787)">
+          <span id="vf-gw-dot" class="dot"></span>
+          <span id="vf-conn-label">:8787</span>
+        </span>
+        <button id="vf-reload-frame" class="ghost" type="button" title="Recargar Web Studio embebido">↻</button>
+        <button id="vf-toggle-settings" class="ghost" type="button" title="Ajustes de Gateway y puertos">Ajustes</button>
+        <button id="vf-open-studio" class="ghost" type="button" title="Abrir Viral Factory Studio en una pestaña completa">↗</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <iframe
+        id="vf-studio-iframe"
+        title="Viral Factory Web Studio"
+        allow="clipboard-read; clipboard-write; microphone; autoplay"
+      ></iframe>
+
+      <!-- Graceful Offline / Port Fallback Overlay -->
+      <section id="vf-offline-state" class="offline-overlay" aria-live="polite">
+        <div class="offline-card">
+          <h2 id="vf-offline-title">Conectando con Viral Factory Web Studio (:3000)...</h2>
+          <p id="vf-offline-desc">
+            No se detectó el servidor local de Web Studio en http://localhost:3000. Inícialo con "Encender Viral Factory.bat" o conéctate al puerto local (nunca cargues :8787 en el iframe):
+          </p>
+          <div class="code-box">npm run dev (puerto 3000)</div>
+          <div class="row-actions">
+            <button id="vf-connect-3000" class="primary" type="button">Conectar a http://localhost:3000</button>
+            <button id="vf-open-direct-from-offline" class="ghost" type="button">Usar Gateway directo (:8787)</button>
+          </div>
+          <div class="preset-row">
+            <button class="ghost" type="button" data-studio-preset="http://localhost:3000">localhost:3000</button>
+            <button class="ghost" type="button" data-studio-preset="http://127.0.0.1:3000">127.0.0.1:3000</button>
+            <button class="ghost" type="button" data-studio-preset="http://localhost:5173">localhost:5173 (respaldo)</button>
+          </div>
+          <div class="field">
+            <label for="vf-offline-url"><span>URL personalizada del Web Studio</span></label>
+            <input id="vf-offline-url" type="text" placeholder="http://localhost:3000" />
+          </div>
+          <div class="row-actions">
+            <button id="vf-retry-studio" class="ghost" type="button">Reintentar conexión</button>
+            <button id="vf-offline-settings" class="ghost" type="button">Ajustes Gateway (:8787)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Direct Gateway :8787 Panel (works even if :3000 is closed or offline) -->
+      <section id="vf-direct-panel" class="direct-panel" aria-label="Control directo del Gateway :8787">
+        <div class="direct-head">
+          <div>
+            <strong style="font-size:13px;">Control Directo Gateway (:8787)</strong>
+            <div class="meta">M1 Radar + M4 Fal.ai Video IA usando token local sin depender de la pestaña :3000</div>
+          </div>
+          <div class="row-actions">
+            <button id="vf-direct-sync-btn" class="ghost" type="button">Sincronizar feed actual</button>
+            <button id="vf-close-direct" class="ghost" type="button">Volver a Studio (:3000)</button>
+          </div>
+        </div>
+
+        <div class="direct-card">
+          <div class="popover-head">
+            <span class="popover-title">M1 · Escanear Video o Canal en Gateway</span>
+            <button id="vf-direct-ingest-btn" class="ghost" type="button">Analizar URL (M1)</button>
+          </div>
+          <div class="field">
+            <input id="vf-direct-radar-url" type="text" placeholder="https://www.youtube.com/watch?v=..." />
+          </div>
+          <div id="vf-direct-ingest-out" class="meta">Listo para analizar metadata real vía /v1/ingest/extract.</div>
+        </div>
+
+        <div class="direct-card">
+          <div class="popover-head">
+            <span class="popover-title">M4 · Generación de Video (JSON2Video v2)</span>
+            <button id="vf-direct-load-models" class="ghost" type="button">Cargar modelos</button>
+          </div>
+          <div class="direct-grid">
+            <div class="field">
+              <label for="vf-direct-video-model"><span>Motor de vídeo</span></label>
+              <select id="vf-direct-video-model">
+                <option value="ffmpeg_local/stock-kenburns">FFmpeg local · vídeo de archivo con movimiento · gratis</option>
+                <option value="ffmpeg_local/cinematic-card">FFmpeg local · tarjeta animada · gratis</option>
+                <option value="json2video/v2/text-to-video">JSON2Video v2 · Texto · DE PAGO</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="vf-direct-video-ratio"><span>Aspect Ratio / Duración</span></label>
+              <select id="vf-direct-video-ratio">
+                <option value="9:16|5">9:16 Vertical · 5s</option>
+                <option value="16:9|5">16:9 Horizontal · 5s</option>
+                <option value="1:1|5">1:1 Cuadrado · 5s</option>
+                <option value="9:16|10">9:16 Vertical · 10s</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="vf-direct-video-prompt"><span>Prompt de escena</span></label>
+            <textarea id="vf-direct-video-prompt" placeholder="Describe la escena o texto para generar el video en JSON2Video..."></textarea>
+          </div>
+          <div class="row-actions">
+            <button id="vf-direct-generate-video" class="primary" type="button">Generar Video (JSON2Video)</button>
+            <span id="vf-direct-video-status" class="meta" style="align-self:center;">POST /v1/render/video</span>
+          </div>
+          <div id="vf-direct-video-result" style="display:none;flex-direction:column;gap:6px;">
+            <video id="vf-direct-video-player" class="video-preview-box" controls playsinline></video>
+            <a id="vf-direct-video-link" href="#" target="_blank" rel="noopener noreferrer" class="meta" style="color:var(--vf-accent);">Abrir MP4</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Settings & 4-Engine Diagnostics Popover -->
+      <aside id="vf-settings-popover" class="settings-popover" aria-label="Ajustes de conexión y motores">
+        <div class="popover-head">
+          <span class="popover-title">Conexión Studio (:3000) &amp; Gateway (:8787)</span>
+          <button id="vf-close-settings" class="ghost" type="button">Cerrar</button>
+        </div>
+
+        <div class="engines-grid">
+          <div class="engine-item">
+            <span class="engine-label">M1 Ingesta</span>
+            <span class="engine-status" data-eng="ingest">Sin verificar</span>
+          </div>
+          <div class="engine-item">
+            <span class="engine-label">M2 Cerebro IA</span>
+            <span class="engine-status" data-eng="ai">Sin verificar</span>
+          </div>
+          <div class="engine-item">
+            <span class="engine-label">M3 Medios Stock</span>
+            <span class="engine-status" data-eng="media">Sin verificar</span>
+          </div>
+          <div class="engine-item">
+            <span class="engine-label">M4 Voz y Render</span>
+            <span class="engine-status" data-eng="render">Sin verificar</span>
+          </div>
+        </div>
+
+        <div class="row-actions">
+          <button id="vf-refresh-btn" class="ghost" type="button">Refrescar motores</button>
+          <button id="vf-validate-keys-btn" class="ghost" type="button" title="Consulta a cada proveedor con tus claves (sin generar nada)">Verificar llaves reales</button>
+        </div>
+        <div id="vf-provider-checks" class="meta" style="display:none;flex-direction:column;gap:4px;"></div>
+
+        <!-- Inventario único: mismos datos y textos que el Web Studio (vienen de /v1/inventory del Gateway). -->
+        <div id="vf-inventory" class="inventory" aria-live="polite"></div>
+
+        <div class="field">
+          <label for="vf-studio-url"><span>URL Web Studio (principal)</span><span id="vf-active-studio-badge" class="meta">:3000</span></label>
+          <input id="vf-studio-url" type="text" placeholder="http://localhost:3000" />
+        </div>
+
+        <div class="preset-row">
+          <button class="ghost" type="button" data-studio-preset="http://localhost:3000">:3000</button>
+          <button class="ghost" type="button" data-studio-preset="http://127.0.0.1:3000">127.0.0.1:3000</button>
+          <button class="ghost" type="button" data-studio-preset="http://localhost:5173">:5173 (respaldo)</button>
+        </div>
+
+        <div class="field">
+          <label for="vf-gw-url"><span>API Gateway local</span><span class="meta">Contrato 2.1.0</span></label>
+          <input id="vf-gw-url" type="text" placeholder="http://127.0.0.1:8787" />
+        </div>
+
+        <div id="vf-gw-diag" class="meta" style="display:none;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,0.03);border:1px solid var(--border);line-height:1.35;"></div>
+
+        <div class="field">
+          <label for="vf-gw-token"><span>Token de licencia</span><span id="vf-token-hint" class="meta">Sin token</span></label>
+          <input id="vf-gw-token" type="password" placeholder="Token de LICENSE_TOKENS (la parte antes de «:»)" autocomplete="off" />
+        </div>
+
+
+        <label class="check-row">
+          <input id="vf-auto-sync" type="checkbox" />
+          <span>Auto-sincronizar video/canal al navegar en el feed</span>
+        </label>
+
+        <button id="vf-save-btn" class="primary" type="button">Guardar y reconectar Studio</button>
+      </aside>
+
+      <div id="vf-status-msg" class="toast-bar" role="status" aria-live="polite"></div>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

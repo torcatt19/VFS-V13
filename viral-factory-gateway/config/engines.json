@@ -1,0 +1,67 @@
+{
+  "engines": {
+    "ingest": {
+      "enabled": true,
+      "creditCostVideo": 3,
+      "creditCostChannel": 5,
+      "enableYtDlpFallback": true,
+      "enableWhisperFallback": true,
+      "maxChannelVideos": 15
+    },
+    "ai": {
+      "enabled": true,
+      "creditCostComplete": 1,
+      "creditCostTranscribe": 2,
+      "rotationMode": "round_robin",
+      "priority": [
+        "groq",
+        "sambanova",
+        "nvidia",
+        "huggingface",
+        "openrouter",
+        "gemini",
+        "cerebras",
+        "mistral",
+        "deepseek",
+        "openai",
+        "claude",
+        "grok"
+      ]
+    },
+    "media": {
+      "enabled": true,
+      "creditCostSearch": 0,
+      "enablePublicArchives": true,
+      "defaultSources": [
+        "pexels",
+        "pixabay",
+        "coverr",
+        "unsplash",
+        "freesound",
+        "giphy",
+        "nasa",
+        "wikimedia",
+        "archive"
+      ]
+    },
+    "render": {
+      "enabled": true,
+      "creditCostTts": 2,
+      "creditCostGenerate": 5,
+      "maxExportDurationSec": 300,
+      "videoPriority": [
+        "json2video",
+        "apiframe",
+        "replicate",
+        "huggingface",
+        "ffmpeg_local"
+      ],
+      "ttsPriority": [
+        "edge_tts",
+        "local_windows",
+        "gemini",
+        "openai"
+      ]
+    }
+  }
+}

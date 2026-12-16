@@ -1,0 +1,3 @@
+Stickman Video Director (MIT) - subconjunto para Viral Factory Studio.
+Origen: https://github.com/kaomei/stickman-video-director commit 638c095e301c4836c9d498816b77746dee65510e
+Solo el motor de dibujo B1 (scripts, assets/b1, assets/fonts). Instala dependencias con "Instalar Stickman.bat".

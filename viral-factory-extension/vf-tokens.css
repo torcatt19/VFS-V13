@@ -1,0 +1,29 @@
+/*
+ * VIRAL FACTORY STUDIO — tokens de diseño compartidos (extensión de Chrome).
+ * Mismos valores que src/index.css (@theme) del Web Studio. Si cambias uno, cambia el otro.
+ */
+:root {
+  --vf-bg: #090A1F;
+  --vf-panel: #11122E;
+  --vf-card: #181A3D;
+  --vf-raised: #23265A;
+  --vf-line: #2C2F66;
+  --vf-accent: #8B5CF6;
+  --vf-accent-strong: #7C3AED;
+  --vf-on-accent: #FFFFFF;
+  --vf-text: #F5F3FF;
+  --vf-subtle: #D4D2F0;
+  --vf-muted: #A3A3C9;
+  --vf-faint: #6E6F9E;
+  --vf-ok: #34D399;
+  --vf-warn: #FBBF24;
+  --vf-danger: #FB7185;
+  --vf-info: #38BDF8;
+  --vf-font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --vf-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --vf-radius: 10px;
+  --vf-cyan: #22D3EE;
+  --vf-pink: #EC4899;
+  --vf-orange: #F59E0B;
+  --vf-green: #10B981;
+}

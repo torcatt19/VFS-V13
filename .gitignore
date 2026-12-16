@@ -1,0 +1,47 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# AI Studio: sesiones, logs y artefactos locales
+.aistudio/
+
+# Datos locales y resultados generados del Gateway
+viral-factory-gateway/data/
+viral-factory-gateway/voz_prueba.wav
+
+# Archivos vacios accidentales
+/viral-factory-gateway/cd
+/viral-factory-gateway/tsc
+/viral-factory-gateway/viral-factory-gateway@1.0.0
+
+# Archivo de trabajo AI Studio pendiente de saneamiento
+/public/assets/aistudio/proyecto_d0cb31ed.txt
+
+# --- Proteccion Viral Studio Factory ---
+node_modules/
+dist/
+**/.env
+**/.env.*
+!**/.env.example
+**/ENV_DEFINITIVO_PROPUESTO.txt
+**/PLANTILLA_ENV_RESTAURAR.txt
+public/assets/aistudio/
+*.bak
+*.bak*
+*.backup*
+*.zip
+*.exe
+*.mp4
+backups/
+logs/
+Claude outputs/
+viral-factory-gateway/backups/
+viral-factory-gateway/downloads/
+viral-factory-gateway/local-ai/
+viral-factory-gateway/dist/
+

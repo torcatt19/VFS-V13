@@ -1,0 +1,113 @@
+{
+  "manifest_version": 3,
+  "name": "Viral Factory Studio — Pro Gateway Edition",
+  "short_name": "Viral Factory",
+  "version": "10.1.0",
+  "description": "Estudio viral profesional MV3 con Web Studio unificado en tiempo real, API Gateway modular (:8787) e ingeniería inversa de YouTube/TikTok/IG/FB.",
+  "permissions": [
+    "storage",
+    "tabs",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src http://localhost:* http://127.0.0.1:* https://*;"
+  },
+  "action": {
+    "default_title": "Viral Factory Studio",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "popup.html",
+        "popup.js",
+        "vf-tokens.css"
+      ],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://youtu.be/*",
+        "https://www.youtubekids.com/*",
+        "https://www.tiktok.com/*",
+        "https://studio.tiktok.com/*",
+        "https://www.instagram.com/*",
+        "https://www.facebook.com/*",
+        "https://fb.watch/*",
+        "https://vimeo.com/*",
+        "https://x.com/*",
+        "https://www.reddit.com/*"
+      ]
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://youtu.be/*",
+        "https://www.youtubekids.com/*",
+        "https://www.tiktok.com/*",
+        "https://studio.tiktok.com/*",
+        "https://www.instagram.com/*",
+        "https://www.facebook.com/*",
+        "https://fb.watch/*",
+        "https://vimeo.com/*",
+        "https://x.com/*",
+        "https://www.reddit.com/*"
+      ],
+      "js": [
+        "inject.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://youtu.be/*",
+        "https://www.youtubekids.com/*",
+        "https://www.tiktok.com/*",
+        "https://studio.tiktok.com/*",
+        "https://www.instagram.com/*",
+        "https://www.facebook.com/*",
+        "https://fb.watch/*",
+        "https://vimeo.com/*",
+        "https://x.com/*",
+        "https://www.reddit.com/*"
+      ],
+      "js": [
+        "mv3-bridge.js",
+        "studio-gateway-adapter.js",
+        "studio.js",
+        "studio-pro-ui.js"
+      ],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    }
+  ],
+  "commands": {
+    "toggle-studio": {
+      "suggested_key": {
+        "default": "Alt+R"
+      },
+      "description": "Abrir o cerrar el panel flotante de Viral Factory Studio"
+    },
+    "quick-capture-url": {
+      "suggested_key": {
+        "default": "Alt+Shift+I"
+      },
+      "description": "Sincronizar video o canal actual en Viral Factory Studio"
+    }
+  }
+}

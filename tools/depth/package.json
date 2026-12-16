@@ -1,0 +1,12 @@
+{
+  "name": "vfs-depth-tool",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Estimador de profundidad local (Depth Anything V2 Small, Apache-2.0) para el movimiento 2.5D de Viral Factory. Dependencias aisladas del Gateway. Motor nativo (onnxruntime-node) o WebAssembly sin DLL del sistema (onnxruntime-web).",
+  "type": "module",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "onnxruntime-node": "1.31.1",
+    "onnxruntime-web": "1.31.1"
+  }
+}

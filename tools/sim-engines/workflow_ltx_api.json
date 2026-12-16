@@ -1,0 +1,3 @@
+{"1":{"class_type":"CLIPTextEncode","inputs":{"text":"{{prompt}}"}},
+ "2":{"class_type":"EmptyLTXVLatentVideo","inputs":{"width":"{{width}}","height":"{{height}}","length":"{{frames}}"}},
+ "3":{"class_type":"SaveVideo","inputs":{"fps":"{{fps}}"}}}

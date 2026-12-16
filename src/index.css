@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/*
+ * ============================================================================
+ *  VIRAL FACTORY STUDIO — SISTEMA DE DISEÑO ÚNICO (tokens)
+ *  Una sola fuente de verdad para colores, tipografía, radios y sombras del Studio.
+ *  La extensión de Chrome usa los MISMOS valores en viral-factory-extension/vf-tokens.css.
+ *  Clases: bg-vf-panel, text-vf-muted, border-vf-line, text-vf-xs, rounded-vf…
+ *  Regla: no escribir colores hexadecimales sueltos en los componentes; usar estos tokens.
+ * ============================================================================
+ */
+@theme {
+  /* Identidad v14 «Estudio neón» (maquetas del usuario, 11-dic-2026). Mismos valores en viral-factory-extension/vf-tokens.css. */
+  /* Superficies (de más oscuro a más claro): índigo profundo, no gris */
+  --color-vf-bg: #090A1F;        /* fondo de la aplicación */
+  --color-vf-panel: #11122E;     /* paneles laterales, barras */
+  --color-vf-card: #181A3D;      /* tarjetas, campos, botones secundarios */
+  --color-vf-raised: #23265A;    /* elementos elevados, hover */
+  --color-vf-line: #2C2F66;      /* bordes sólidos */
+  /* Marca: violeta como acción principal; cian, rosa y naranja como acentos de función */
+  --color-vf-accent: #8B5CF6;        /* acción principal, foco, selección */
+  --color-vf-accent-strong: #7C3AED; /* hover / pulsado */
+  --color-vf-on-accent: #FFFFFF;     /* texto sobre el violeta */
+  --color-vf-cyan: #22D3EE;          /* Visual / vista previa */
+  --color-vf-pink: #EC4899;          /* Voz y audio */
+  --color-vf-orange: #F59E0B;        /* Biblioteca / recursos */
+  --color-vf-green: #10B981;         /* Agentes / montaje */
+  /* Texto */
+  --color-vf-text: #F5F3FF;
+  --color-vf-subtle: #D4D2F0;
+  --color-vf-muted: #A3A3C9;
+  --color-vf-faint: #6E6F9E;
+  /* Estados (mismos en Studio, extensión y notificaciones) */
+  --color-vf-ok: #34D399;
+  --color-vf-warn: #FBBF24;
+  --color-vf-danger: #FB7185;
+  --color-vf-info: #38BDF8;
+  /* Subtítulos quemados en vídeo (vista previa) */
+  --color-vf-caption: #FACC15;
+
+  /* Tipografía: una sola escala (un punto más grande que v12: más legible) */
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --text-vf-2xs: 11px;
+  --text-vf-xs: 12px;
+  --text-vf-sm: 13px;
+  --text-vf-base: 14px;
+  --text-vf-md: 15px;
+  --text-vf-lg: 17px;
+  --text-vf-xl: 20px;
+
+  /* Forma */
+  --radius-vf: 10px;
+  --radius-vf-lg: 16px;
+  --shadow-vf: 0 10px 30px rgba(5, 4, 30, 0.55), 0 0 0 1px rgba(139, 92, 246, 0.08);
+}
+
+:root { color-scheme: dark; }
+body {
+  color: var(--color-vf-text);
+  font-family: var(--font-sans);
+  /* Atmósfera: brillos suaves violeta / azul / rosa sobre el índigo (fijos, no distraen al hacer scroll) */
+  background:
+    radial-gradient(1200px 600px at 8% -10%, rgba(139, 92, 246, 0.22), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(34, 211, 238, 0.14), transparent 60%),
+    radial-gradient(800px 600px at 60% 110%, rgba(236, 72, 153, 0.12), transparent 60%),
+    var(--color-vf-bg);
+  background-attachment: fixed;
+}
+:focus-visible { outline: 2px solid var(--color-vf-cyan); outline-offset: 2px; }
+/* Botón principal con degradado de marca (violeta → rosa) y versión de vista previa (cian → violeta) */
+.vf-grad-primary { background-image: linear-gradient(90deg, #8B5CF6, #EC4899); color: #fff; }
+.vf-grad-primary:disabled { background-image: none; background-color: rgba(255, 255, 255, 0.08); color: var(--color-vf-faint); box-shadow: none; }
+.vf-grad-cyan { background-image: linear-gradient(90deg, #22D3EE, #8B5CF6); color: #fff; }
+.vf-glass { background: rgba(24, 26, 61, 0.72); backdrop-filter: blur(10px); border: 1px solid rgba(139, 92, 246, 0.22); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+@keyframes vf-kenburns-in {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.12) translate3d(0, -1%, 0);
+  }
+}
+
+@keyframes vf-kenburns-out {
+  0% {
+    transform: scale(1.12) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vf-kenburns-pan {
+  0% {
+    transform: scale(1.1) translate3d(-3%, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(3%, 0, 0);
+  }
+}
+
+.animate-kenburns-in {
+  animation: vf-kenburns-in 5s ease-out forwards;
+}
+
+.animate-kenburns-out {
+  animation: vf-kenburns-out 5s ease-out forwards;
+}
+
+.animate-kenburns-pan {
+  animation: vf-kenburns-pan 5s ease-in-out forwards;
+}
+

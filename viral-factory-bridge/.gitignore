@@ -1,0 +1,4 @@
+# Datos privados del puente: clave de firma, auditoría, tareas, copias de seguridad, papelera
+data/
+bridge.config.json
+*.secret

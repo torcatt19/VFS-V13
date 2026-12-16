@@ -1,0 +1,40 @@
+{
+  "name": "viral-factory-gateway",
+  "version": "1.0.0",
+  "description": "Modular Multi-Engine API Gateway for Viral Factory Chrome Extension MV3",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test src/gateway.test.ts src/engines/render/subtitles-and-card.test.ts src/engines/render/audio-and-bar.test.ts src/engines/render/local-production.test.ts src/engines/render/scene-media.test.ts src/engines/render/produce-local-media.test.ts src/engines/render/ladder-and-image.test.ts src/engines/render/generative-pack.test.ts src/engines/render/director.test.ts src/engines/render/director-extras.test.ts src/engines/render/director-mix.test.ts src/engines/render/storyboard.test.ts src/engines/render/image-qc.test.ts src/engines/render/integrations.test.ts src/core/spend-guard.test.ts src/engines/inventory.test.ts src/engines/video-catalog/direct-adapters.test.ts src/engines/media/internet-archive.test.ts src/engines/media/music-library.test.ts src/engines/render/text-intent.test.ts src/engines/render/text-intent-route.test.ts src/engines/video-catalog/hf-space.test.ts src/engines/video-catalog/stickman.test.ts src/engines/video-catalog/stickman-integration.test.ts src/engines/tools/tools.test.ts",
+    "test:acceptance": "tsx scripts/acceptance-production.ts",
+    "test:db": "tsx --test test/db/*.test.ts",
+    "db:status": "tsx scripts/db.ts status",
+    "db:migrate": "tsx scripts/db.ts migrate",
+    "db:rollback": "tsx scripts/db.ts rollback",
+    "db:backup": "tsx scripts/db.ts backup",
+    "db:verify-backup": "tsx scripts/db.ts verify-backup",
+    "db:restore": "tsx scripts/db.ts restore"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.2",
+    "@fastify/multipart": "^9.0.3",
+    "@fastify/rate-limit": "^10.2.2",
+    "dotenv": "^16.4.7",
+    "fastify": "^5.2.1",
+    "mediabunny": "^1.66.5",
+    "msedge-tts": "^2.1.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/pg": "8.23.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

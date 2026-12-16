@@ -1,0 +1,16 @@
+{
+  "name": "viral-factory-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Agent Bridge: servidor local (127.0.0.1) con permisos por rol, aprobaciones y auditoría encadenada para agentes de IA.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "vf-bridge": "src/cli.mjs" },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "start": "node src/cli.mjs start",
+    "init": "node src/cli.mjs init",
+    "verify-audit": "node src/cli.mjs verify-audit"
+  },
+  "dependencies": {}
+}
