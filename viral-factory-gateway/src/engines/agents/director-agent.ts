@@ -45,7 +45,7 @@ const TRANSITIONS: DirectorTransition[] = ['cut', 'whip', 'zoom', 'fade'];
 const BEATS: CharacterBeat[] = ['none', 'enter', 'pause_side', 'walk_across'];
 const PACINGS: DirectorPlanV2['pacing'][] = ['fast', 'balanced', 'slow'];
 
-const pick = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (list as readonly string[]).includes(String(v)) ? (v as T) : undefined;
+const pick = <T extends string>(v: unknown, list: readonly T[]): T | undefined => typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined;
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const defaultTransition = (i: number): DirectorTransition => (i % 2 === 0 ? 'fade' : 'whip');
 

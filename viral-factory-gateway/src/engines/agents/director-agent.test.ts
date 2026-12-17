@@ -87,3 +87,19 @@ test('directorPlanToBody conserva variant y respeta image/video/stickman', async
   assert.equal(body.sceneStyle[0].transition, 'cut');
   assert.equal(body.sceneMedia.every((m) => m.kind !== 'stickman' || m === current.sceneMedia[2]), true);
 });
+
+test('sceneTexts vacio -> null; motion/route no string se descartan', async () => {
+  assert.equal(await runDirectorAgent(fakeLlm({ scenes: [sc()] }), base({ sceneTexts: [] })), null);
+  const plan = await runDirectorAgent(fakeLlm({ scenes: [sc({ motion: ['static'], route: ['ai'] })] }), base({ sceneTexts: ['a'] }));
+  assert.equal(plan?.scenes[0].motion, 'zoom_in');
+  assert.equal(plan?.scenes[0].route, 'auto');
+});
+
+test('el prompt pide JSON y prohibe copiar el Radar', async () => {
+  let seen = '';
+  const llm: AgentLlm = { available: () => true, vision: () => false, async json(p) { seen = p.system + p.user; return null; } };
+  await runDirectorAgent(llm, base({ radarBlock: 'ref' }));
+  assert.match(seen, /JSON/);
+  assert.match(seen, /No copies texto/);
+  assert.match(seen, /ref/);
+});

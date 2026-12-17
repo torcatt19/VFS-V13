@@ -30,6 +30,7 @@ test('rulesMix(3) reproduce las reglas actuales', () => {
 test('userLocked.voiceId gana al LLM', async () => {
   const mix = await runProducerAgent(fakeLlm({ voiceId: 'v2', voiceProvider: 'edge' }), input({ userLocked: { voiceId: 'x', music: 'calm' } }));
   assert.equal(mix?.voiceId, 'x');
+  assert.equal(mix?.voiceProvider, undefined);
   assert.equal(mix?.music, 'calm');
   assert.equal(mix?.source, 'ai');
 });
@@ -66,4 +67,19 @@ test('llm null o basura -> null; sin personaje no hay characterMode', async () =
   assert.equal(m?.characterMode, undefined);
   const m2 = await runProducerAgent(fakeLlm({ characterMode: 'walk_across' }), input());
   assert.equal(m2?.characterMode, 'walk_across');
+});
+
+test('null, vacio y booleanos cuentan como ausentes (defaults de rulesMix)', async () => {
+  const mix = await runProducerAgent(fakeLlm({ musicVolume: null, voiceRate: '', audioMix: { loudnessTarget: true, musicDuckDb: null } }), input());
+  assert.equal(mix?.musicVolume, 0.16);
+  assert.equal(mix?.voiceRate, undefined);
+  assert.deepEqual(mix?.audioMix, { loudnessTarget: -16, musicDuckDb: 0 });
+});
+
+test('el prompt pide JSON y prohibe copiar el Radar', async () => {
+  let seen = '';
+  const llm: AgentLlm = { available: () => true, vision: () => false, async json(p) { seen = p.system + p.user; return null; } };
+  await runProducerAgent(llm, input());
+  assert.match(seen, /JSON/);
+  assert.match(seen, /No copies texto/);
 });

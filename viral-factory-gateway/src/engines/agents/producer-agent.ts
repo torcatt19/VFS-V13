@@ -32,8 +32,9 @@ export interface ProducerInput {
 
 const SFX: NonNullable<SceneStyle['sfx']>[] = ['boom', 'whoosh', 'pop', 'riser', 'none'];
 const CHAR_MODES = ['auto', 'pause_side', 'walk_across', 'none'] as const;
+const num = (n: unknown): number => (typeof n === 'number' || (typeof n === 'string' && n.trim() !== '') ? Number(n) : NaN);
 const clamp = (n: unknown, lo: number, hi: number, dflt: number): number => {
-  const v = Number(n);
+  const v = num(n);
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt;
 };
 const ruleSfx = (i: number): NonNullable<SceneStyle['sfx']> => (i === 0 ? 'boom' : i % 2 === 0 ? 'pop' : 'none');
@@ -66,14 +67,17 @@ function buildValidator(input: ProducerInput) {
       mix.voiceId = o.voiceId;
       if (typeof o.voiceProvider === 'string' && o.voiceProvider.trim()) mix.voiceProvider = o.voiceProvider.trim().slice(0, 40);
     }
-    if (o.voiceRate !== undefined && Number.isFinite(Number(o.voiceRate))) mix.voiceRate = clamp(o.voiceRate, 0.8, 1.3, 1);
+    if (Number.isFinite(num(o.voiceRate))) mix.voiceRate = clamp(o.voiceRate, 0.8, 1.3, 1);
     if (typeof o.subtitleStyle === 'string' && o.subtitleStyle.trim()) mix.subtitleStyle = o.subtitleStyle.trim().slice(0, 40);
     if (typeof o.music === 'string' && input.musicMoods.includes(o.music)) mix.music = o.music;
     if (input.character && CHAR_MODES.includes(o.characterMode as never)) mix.characterMode = o.characterMode as ProductionMix['characterMode'];
     // Lo que fijó la persona manda siempre.
     const l = input.userLocked;
-    if (l.voiceProvider !== undefined) mix.voiceProvider = l.voiceProvider;
-    if (l.voiceId !== undefined) mix.voiceId = l.voiceId;
+    if (l.voiceId !== undefined) {
+      mix.voiceId = l.voiceId;
+      // Un proveedor elegido por la IA para otra voz no se empareja con la voz fijada.
+      mix.voiceProvider = l.voiceProvider;
+    } else if (l.voiceProvider !== undefined) mix.voiceProvider = l.voiceProvider;
     if (l.subtitleStyle !== undefined) mix.subtitleStyle = l.subtitleStyle;
     if (l.music !== undefined) mix.music = l.music;
     return mix;
