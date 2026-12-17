@@ -232,3 +232,48 @@ test('IA por escena: si el mejor motor (Wan 2.2 por GPU remota) falla, el direct
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Tarea 2: produce-local con `character` dibuja el PNG a la derecha, por encima de la banda de subtítulos, y sin `character` no cambia nada', { skip: SKIP, timeout: 300_000 }, async () => {
+  const dir = tmpDir();
+  const img = makeFile(dir, 'azul.png', ['-f', 'lavfi', '-i', 'color=c=0x1030a0:s=720x1280', '-frames:v', '1']);
+  const { app } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
+  try {
+    const url = await upload(app, img, 'image/png');
+    const script = 'Esta es una sola escena larga para comprobar que el personaje aparece a un lado del vídeo mientras el narrador sigue explicando la idea completa con calma y sin prisa.';
+    const render = async (extra: Record<string, unknown>, name: string) => {
+      const res = await app.inject({ method: 'POST', url: '/v1/render/produce-local', headers: H, payload: { script, music: 'none', progressBar: false, subtitleStyle: 'minimalist', sceneMedia: [{ kind: 'image', url }], ...extra } });
+      assert.equal(res.statusCode, 202, res.body);
+      const job = await waitJob(app, res.json().job.id);
+      assert.equal(job.status, 'completed', job.error);
+      const out = path.join(dir, name);
+      fs.writeFileSync(out, (await app.inject({ method: 'GET', url: job.outputUrl, headers: H })).rawPayload);
+      return { job, out };
+    };
+    const withChar = await render({ character: { id: 'vfs_default', mode: 'pause_side' } }, 'con-personaje.mp4');
+    const plain = await render({}, 'sin-personaje.mp4');
+    assert.ok(withChar.job.result.character, 'el informe lleva `character`');
+    assert.equal(withChar.job.result.character.usedId, 'vfs_default');
+    assert.equal(plain.job.result.character, undefined, 'sin `character` el informe no cambia');
+    const dur = Number(withChar.job.result.totalDurationSec);
+    assert.ok(dur >= 3.2, `la escena dura lo bastante (${dur}s)`);
+    const t = (dur / 2).toFixed(2);
+    const grab = (file: string, crop: string): Buffer => {
+      const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-ss', t, '-i', file, '-frames:v', '1', '-vf', `${crop},scale=24:24,format=gray`, '-f', 'rawvideo', '-'], { timeout: 30_000 });
+      assert.equal(r.status, 0, String(r.stderr));
+      return r.stdout as Buffer;
+    };
+    const diff = (crop: string): number => {
+      const a = grab(withChar.out, crop), b = grab(plain.out, crop);
+      let s = 0, mx = 0;
+      for (let i = 0; i < a.length; i++) { const d = Math.abs(a[i] - b[i]); s += d; if (d > mx) mx = d; }
+      return crop.includes('0.20') ? s / a.length : mx;
+    };
+    const zone = diff('crop=iw*0.5:ih*0.40:iw*0.5:ih*0.45'); // derecha, por encima de la banda (70 % del alto)
+    const band = diff('crop=iw:ih*0.20:0:ih*0.70');          // banda de subtítulos: no debe cambiar
+    assert.ok(zone > 40, `hay personaje en la zona derecha (diferencia máxima ${zone})`);
+    assert.ok(band < 1, `la banda de subtítulos queda libre (diferencia media ${band.toFixed(2)})`);
+  } finally {
+    await app.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
