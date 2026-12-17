@@ -33,6 +33,8 @@ export interface ExportSceneInput {
   hideSubtitles?: boolean;
 }
 
+import type { CharacterOverlaySpec } from './character-layer.js';
+
 export interface ExportProjectPayload {
   projectId?: string;
   title: string;
@@ -54,6 +56,8 @@ export interface ExportProjectPayload {
   musicVolume?: number; // 0.05 to 0.35 (clean low background under voice)
   fps?: 30 | 60;
   preset?: 'medium' | 'veryfast';
+  /** Personaje(s) ya decididos por el Gateway (rutas de PNG absolutas). */
+  characterOverlays?: CharacterOverlaySpec[];
   scenes: ExportSceneInput[];
 }
 
