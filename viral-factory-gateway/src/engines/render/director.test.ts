@@ -159,3 +159,20 @@ test('director: sceneOverrides sustituye solo las escenas con valor; null = deci
   const bad = buildBrief({ text: TEXT, purpose: 'viral', sceneOverrides: [{ kind: 'stock', query: 'mar' }] }, ALL, 1);
   assert.deepEqual(bad.body.sceneMedia, base.body.sceneMedia, 'otra longitud → ignorado');
 });
+
+test('director: visualMood, withMusic y withVoice de las preferencias compartidas llegan al body; omitidos = body de siempre', () => {
+  const base = buildBrief({ text: TEXT, purpose: 'viral' }, ALL, 1);
+  assert.equal(base.body.music, 'auto');
+  assert.equal(base.body.voiceProvider, 'auto');
+  const same = buildBrief({ text: TEXT, purpose: 'viral', visualMood: 'auto' }, ALL, 1);
+  assert.deepEqual(same.body, base.body, 'auto/omitido = igual que hoy');
+  assert.deepEqual(buildBrief({ text: TEXT, purpose: 'viral', withMusic: true, withVoice: true }, ALL, 1).body, base.body, 'true explícito no cambia nada');
+  assert.equal(buildBrief({ text: TEXT, purpose: 'viral', visualMood: 'dark_moody' }, ALL, 1).body.visualMood, 'dark_moody');
+  assert.equal(buildBrief({ text: TEXT, purpose: 'viral', withMusic: false }, ALL, 1).body.music, 'none');
+  const noVoice = buildBrief({ text: TEXT, purpose: 'viral', withVoice: false, voice: 'femenina' }, ALL, 1);
+  assert.equal(noVoice.body.voiceProvider, 'none');
+  assert.equal('voiceId' in noVoice.body, false);
+  const a3 = buildBrief({ text: TEXT, purpose: 'viral', withMusic: true, withVoice: true }, ALL, 3);
+  assert.equal(a3.body.music, 'none', 'los reintentos mantienen sus apagados');
+  assert.equal(a3.body.voiceProvider, 'none');
+});

@@ -65,6 +65,10 @@ export interface DirectorInput {
   /** Ajustes por escena hechos por la persona: null = «el Director decide»; un valor sustituye el sceneMedia de esa escena.
    *  Si la longitud no coincide con el número de escenas se ignora entero. */
   sceneOverrides?: Array<SceneMediaSpec | null>;
+  /** Preferencias compartidas (Modo IA / fácil). Un `false` explícito solo puede APAGAR música o voz; los reintentos mantienen sus propios apagados. */
+  visualMood?: LocalMood | 'auto';
+  withMusic?: boolean;
+  withVoice?: boolean;
 }
 export interface AgentNote { agent: 'guionista' | 'director' | 'productor' | 'calidad'; text: string }
 
@@ -263,13 +267,15 @@ export function buildBrief(input: DirectorInput, rawCaps: LadderCapabilities, at
   const cta = (input.cta && input.cta.trim()) || purpose.cta;
   const subs: SubtitleStyle = (['hormozi', 'minimalist', 'gaming', 'cinema'] as const).find((x) => x === input.subtitleStyle) ?? purpose.subtitleStyle;
   const voiceKey: VoiceChoice = input.voice === 'femenina' || input.voice === 'masculina' ? input.voice : 'auto';
-  const voiceWords = !strategy.voice ? 'sin voz, ' : voiceKey === 'auto' ? 'voz automática, ' : `voz ${voiceKey}, `;
+  const voiceOn = strategy.voice && input.withVoice !== false;
+  const musicOn = strategy.music && input.withMusic !== false;
+  const voiceWords = !voiceOn ? 'sin voz, ' : voiceKey === 'auto' ? 'voz automática, ' : `voz ${voiceKey}, `;
   const handle = input.handle && input.handle.trim() ? input.handle.trim().slice(0, 40) : undefined;
 
   const agents: AgentNote[] = [
     { agent: 'guionista', text: `Dividí tu texto en ${plan.scenes.length} escenas de unos ${Math.max(3, Math.round(sec / Math.max(1, plan.scenes.length)))} s (≈ ${sec} s en total).` },
     { agent: 'director', text: `${sb.source === 'ia' ? `Planifiqué cada plano según lo que dice tu texto, con un estilo común («${sb.style.slice(0, 90)}»). ` : `Plan visual de respaldo por palabras clave${sb.note ? ` (${sb.note.slice(0, 60)})` : ''}. `}${mix.length ? `Mezcla por escena: ${mixSummary(mix)}. ` : ''}Si la ruta elegida para una escena falla, paso a la siguiente (${routes.join(' → ')}) sin detener el vídeo.` },
-    { agent: 'productor', text: `Formato ${platform.aspect === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}, subtítulos ${SUB_NAMES[subs]}, ${voiceWords}${strategy.music ? 'música de fondo suave' : 'sin música'}, barra de progreso y llamada a la acción «${cta}».` },
+    { agent: 'productor', text: `Formato ${platform.aspect === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}, subtítulos ${SUB_NAMES[subs]}, ${voiceWords}${musicOn ? 'música de fondo suave' : 'sin música'}, barra de progreso y llamada a la acción «${cta}».` },
     { agent: 'calidad', text: attempt <= 1 ? 'Reviso que no haya clips negros, vacíos o congelados. Si el resultado falla o sale defectuoso, reintento solo con una ruta más segura (hasta 3 intentos).' : `Intento ${strategy.attempt} de ${MAX_ATTEMPTS}: ${strategy.label}.` },
   ];
 
@@ -283,10 +289,10 @@ export function buildBrief(input: DirectorInput, rawCaps: LadderCapabilities, at
       script: text,
       aspectRatio: platform.aspect,
       subtitleStyle: subs,
-      visualMood: purpose.mood,
-      voiceProvider: strategy.voice ? 'auto' : 'none',
-      ...(strategy.voice && voiceKey !== 'auto' ? { voiceId: VOICE_IDS[voiceKey] } : {}),
-      music: strategy.music ? 'auto' : 'none',
+      visualMood: input.visualMood && input.visualMood !== 'auto' ? input.visualMood : purpose.mood,
+      voiceProvider: voiceOn ? 'auto' : 'none',
+      ...(voiceOn && voiceKey !== 'auto' ? { voiceId: VOICE_IDS[voiceKey] } : {}),
+      music: musicOn ? 'auto' : 'none',
       ctaText: cta.slice(0, 80),
       ...(handle ? { watermarkHandle: handle } : {}),
       progressBar: true,

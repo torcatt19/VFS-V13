@@ -49,3 +49,30 @@ test('guardar sin almacenamiento disponible no rompe y aun así avisa', () => {
   saveSharedCreatePrefs(DEFAULT_SHARED_PREFS, { getItem: () => null, setItem: () => { throw new Error('lleno'); } }, target);
   assert.equal(n, 1);
 });
+
+test('hasSavedPref: true solo si la clave está en el JSON guardado (no basta el valor por defecto)', async () => {
+  const { hasSavedPref } = await import('./sharedCreatePrefs.ts');
+  assert.equal(hasSavedPref('withVoice', memory()), false);
+  assert.equal(hasSavedPref('withVoice', memory('{{roto')), false);
+  assert.equal(hasSavedPref('withVoice', memory(JSON.stringify({ withMusic: true }))), false);
+  assert.equal(hasSavedPref('withMusic', memory(JSON.stringify({ withMusic: true }))), true);
+  assert.equal(hasSavedPref('withVoice', memory(JSON.stringify({ withVoice: false }))), true);
+  assert.equal(hasSavedPref('withVoice', memory(JSON.stringify({ withVoice: 'x' }))), false, 'solo booleanos');
+});
+
+test('patchSharedCreatePrefs: cambiar un ajuste no vuelve explícitos los demás (voz/música siguen sin guardar)', async () => {
+  const { patchSharedCreatePrefs, hasSavedPref } = await import('./sharedCreatePrefs.ts');
+  const store = memory();
+  const target = new EventTarget();
+  let detail: any;
+  target.addEventListener(PREFS_CHANGED_EVENT, (e) => { detail = (e as CustomEvent).detail; });
+  const full = patchSharedCreatePrefs({ mood: 'cinematic' }, store, target);
+  assert.equal(full.mood, 'cinematic');
+  assert.equal(full.withVoice, false, 'el valor efectivo es el defecto');
+  assert.equal(hasSavedPref('withVoice', store), false);
+  assert.equal(hasSavedPref('withMusic', store), false);
+  assert.equal(detail.mood, 'cinematic');
+  patchSharedCreatePrefs({ withVoice: true }, store, target);
+  assert.equal(hasSavedPref('withVoice', store), true);
+  assert.equal(loadSharedCreatePrefs(store).mood, 'cinematic');
+});

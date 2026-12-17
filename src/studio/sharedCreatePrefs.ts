@@ -50,3 +50,28 @@ export function saveSharedCreatePrefs(p: SharedCreatePrefs, storage: StorageLike
   } catch { /* sin almacenamiento: el panel sigue con lo que tiene en memoria */ }
   target?.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: p }));
 }
+
+/** ¿Guardó la persona esta preferencia a propósito? Solo entonces el modo fácil la manda (si no, el Director decide como siempre). */
+export function hasSavedPref(key: 'withMusic' | 'withVoice', storage: StorageLike | undefined = defaultStorage()): boolean {
+  try {
+    const raw = storage?.getItem(SHARED_PREFS_KEY);
+    const o = raw ? JSON.parse(raw) : null;
+    return Boolean(o && typeof o === 'object' && typeof (o as Record<string, unknown>)[key] === 'boolean');
+  } catch {
+    return false;
+  }
+}
+
+/** Guarda SOLO las claves del parche sobre lo ya guardado (las demás no pasan a ser «explícitas») y avisa con las preferencias completas. */
+export function patchSharedCreatePrefs(patch: Partial<SharedCreatePrefs>, storage: StorageLike | undefined = defaultStorage(), target: EventTarget | undefined = defaultTarget()): SharedCreatePrefs {
+  let stored: Record<string, unknown> = {};
+  try {
+    const o = JSON.parse(storage?.getItem(SHARED_PREFS_KEY) || 'null');
+    if (o && typeof o === 'object' && !Array.isArray(o)) stored = o as Record<string, unknown>;
+  } catch { /* se parte de cero */ }
+  const merged = { ...stored, ...patch };
+  try { storage?.setItem(SHARED_PREFS_KEY, JSON.stringify(merged)); } catch { /* sin almacenamiento */ }
+  const full = parseSharedCreatePrefs(JSON.stringify(merged));
+  target?.dispatchEvent(new CustomEvent(PREFS_CHANGED_EVENT, { detail: full }));
+  return full;
+}
