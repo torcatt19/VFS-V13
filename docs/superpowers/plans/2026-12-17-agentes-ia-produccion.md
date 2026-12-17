@@ -310,6 +310,7 @@ test('buildLocalFfmpegArgs dibuja el personaje antes de ass=', () => { /* args c
   - `export interface AgentLlm { json<T>(p: { system: string; user: string; validate: (raw: unknown) => T | null; images?: LabeledImageInput[]; timeoutMs?: number }): Promise<{ data: T; meta: AgentCallMeta } | null>; available(): boolean; vision(): boolean }`
   - `export function createAgentLlm(deps: { textGen?: TextGen; router?: AiRouterEngine; env?: NodeJS.ProcessEnv }): AgentLlm`
   - `export function agentsEnabled(env = process.env): boolean`: `VF_AGENTS !== 'off'`.
+  - `timeoutMs` defaults to 15000, so the Director and the Producer together stay within the spec's ~20 s at startup.
   - `export function extractJson(text: string): unknown`: takes the first `{…}` or `[…]` block, including inside
     ```` ```json ```` fences.
 
@@ -514,6 +515,9 @@ test('buildLocalFfmpegArgs dibuja el personaje antes de ass=', () => { /* args c
     with its real implementation in `media-probe.ts` (`-ss t -frames:v 1 -vf scale=512:-2`, `ebur128=peak=true`).
   - Final score with vision = `round(0.5 * technical + 0.5 * mean of the per-frame scores (0–100))`. `passed` =
     `score >= VF_INSPECTOR_MIN_SCORE`.
+  - Only with `VF_INSPECTOR_TRANSCRIBE=on`: transcribe the final audio (the same engine as `/v1/ai/transcribe`). If
+    fewer than 70 % of the script's words appear, add the issue `kind: 'duration'`, `fix: 'none'` and `detail` «la voz
+    no dice el guion completo». Test: with it off, the transcriber is never called.
   - Route: license required; only the license's own jobs that are `completed`; otherwise 404/409. It saves into
     `job.result.inspection` and returns `{ ok: true; inspection }`.
 
