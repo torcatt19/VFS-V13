@@ -54,6 +54,8 @@ import {
 } from '../studio/createVideoView.ts';
 import { chip as sharedChip } from '../ui/styles.ts';
 import { requestProductMode } from '../ui/ModeSwitch.tsx';
+import { CharacterPicker } from './CharacterPicker.tsx';
+import { readCharacterSelection, toRequestCharacter } from '../studio/characterSelection.ts';
 const chip = (active: boolean) => sharedChip(active);
 
 interface Props {
@@ -337,6 +339,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
           ctaText: cta.trim() || undefined,
           watermarkHandle: handle.trim() || undefined,
           sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined,
+          character: toRequestCharacter(readCharacterSelection()),
         },
         intentKey.current
       );
@@ -598,6 +601,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                       ))}
                     </div>
                   </div>
+                  <CharacterPicker cfg={cfgRef.current} compact disabled={busy} />
                   <label className="flex items-center gap-3 min-h-11 text-sm cursor-pointer">
                     <input type="checkbox" checked={withMusic} onChange={(e) => setWithMusic(e.target.checked)} disabled={busy} className="w-5 h-5 accent-vf-accent" />
                     Música de fondo (sintética, sin derechos)

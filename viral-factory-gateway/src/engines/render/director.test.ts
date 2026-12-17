@@ -139,3 +139,10 @@ test('Gateway: /v1/director produce y reintenta con rutas más seguras hasta ago
     await app.close(); await gpu.close();
   }
 });
+
+test('director: character → body.character idéntico; sin character no hay clave', () => {
+  const withChar = buildBrief({ text: TEXT, purpose: 'viral', character: { id: 'char_1', mode: 'pause_side' } }, ALL, 1);
+  assert.deepEqual(withChar.body.character, { id: 'char_1', mode: 'pause_side' });
+  const without = buildBrief({ text: TEXT, purpose: 'viral' }, ALL, 1);
+  assert.equal('character' in without.body, false);
+});

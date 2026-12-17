@@ -60,6 +60,8 @@ export interface DirectorInput {
   videoBudgetUsd?: number;
   /** Estilo visual de todo el vídeo: «auto» (el Director decide por escena) o «stickman» (animación de palitos explicativa). */
   visualStyle?: 'auto' | 'stickman';
+  /** Personaje elegido en el Studio: produce-local lo dibuja bajo los subtítulos. Sin clave = sin personaje. */
+  character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' };
 }
 export interface AgentNote { agent: 'guionista' | 'director' | 'productor' | 'calidad'; text: string }
 
@@ -84,6 +86,7 @@ export interface Brief {
     /** Rutas que la ESTRATEGIA de este intento permite. La producción no prueba otras aunque el Gateway las tenga
      *  (p. ej. el intento 2 «sin IA» no debe volver a la IA en la escalera de una escena). */
     allowedRoutes: LadderCapabilities;
+    character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' };
   };
   routes: string[];
   agents: AgentNote[];
@@ -282,6 +285,7 @@ export function buildBrief(input: DirectorInput, rawCaps: LadderCapabilities, at
       ...(handle ? { watermarkHandle: handle } : {}),
       progressBar: true,
       sceneMedia,
+      ...(input.character ? { character: { id: input.character.id, mode: input.character.mode } } : {}),
       allowedRoutes: { ...caps },
     },
     routes,
