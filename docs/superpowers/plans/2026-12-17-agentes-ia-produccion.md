@@ -303,8 +303,21 @@ test('buildLocalFfmpegArgs dibuja el personaje antes de ass=', () => { /* args c
 - Create: `viral-factory-gateway/src/engines/agents/types.ts`
 - Create: `viral-factory-gateway/src/engines/agents/agent-llm.ts`
 - Create: `viral-factory-gateway/src/engines/agents/agent-llm.test.ts`
+- Create: `viral-factory-gateway/src/engines/agents/activity-bus.ts` and `activity-bus.test.ts`
 
 **Interfaces:**
+- Produces (activity bus, consumed by the Control Room in Task 13b):
+  - `export type AgentId = 'director' | 'producer' | 'inspector' | 'guardian'`
+  - `export type AgentState = 'idle' | 'thinking' | 'working' | 'handoff' | 'done' | 'rules' | 'error'`
+  - `export type PipelineStage = 'script' | 'director' | 'producer' | 'render' | 'inspector' | 'fix'`
+  - `export interface ActivityEvent { seq: number; at: string; licenseId: string; agent?: AgentId; state?: AgentState; stage?: PipelineStage; jobId?: string; to?: AgentId; text: string; provider?: string; model?: string; ms?: number; quotaLeft?: number; budget?: { used: number; max: number } }`
+  - `export class ActivityBus { emit(e: Omit<ActivityEvent, 'seq' | 'at'>): ActivityEvent; since(licenseId: string, after: number): ActivityEvent[]; subscribe(licenseId: string, fn: (e: ActivityEvent) => void): () => void }`
+    - Keeps a buffer of the last 200 events per license.
+    - `seq` increases across the whole process.
+    - `text` goes through `redactSecrets` and is cut to 240 characters.
+  - `export const activityBus: ActivityBus`, a single instance.
+  - `AgentLlm.json` takes an optional `trace?: { agent: AgentId; jobId?: string; licenseId: string }`. With it, the
+    call emits `thinking` when it starts and, when it ends, either `done` (with provider/model/ms) or `rules`.
 - Produces:
   - `export interface AgentCallMeta { provider: string; model: string; ms: number; repaired: boolean }`
   - `export interface AgentLlm { json<T>(p: { system: string; user: string; validate: (raw: unknown) => T | null; images?: LabeledImageInput[]; timeoutMs?: number }): Promise<{ data: T; meta: AgentCallMeta } | null>; available(): boolean; vision(): boolean }`
@@ -322,6 +335,12 @@ test('buildLocalFfmpegArgs dibuja el personaje antes de ass=', () => { /* args c
   - `VF_AGENTS=off` → `available() === false` and `json` returns `null` without calling anyone;
   - `timeoutMs` exceeded → move to the next provider;
   - `extractJson` with fences and leading text.
+  - `ActivityBus`:
+    - 205 events → `since(lic, 0)` returns 200;
+    - another license sees nothing;
+    - a text with `sk-abc123…` comes out redacted;
+    - `subscribe` gets the event, and the returned unsubscribe function stops delivery.
+  - `json` with `trace` → emits `thinking` and then `done`. With everything `null` → `thinking` and then `rules`.
 
 - [ ] **Step 2: Run and see them fail. Implement.**
   - The provider order comes from `VF_AGENT_PROVIDERS`.
@@ -624,6 +643,102 @@ test('buildLocalFfmpegArgs dibuja el personaje antes de ass=', () => { /* args c
 - [ ] **Step 2: Implement it. Panel:** traffic lights plus the summary, refreshed when opened.
 
 - [ ] **Step 3: `tsc` in both projects, tests, browser check. Commit** the new files.
+
+### Task 13b: The «Sala de control de agentes» (live monitor)
+
+**Files:**
+- Modify: `viral-factory-gateway/src/routes/agents.ts` (activity routes)
+- Modify: `viral-factory-gateway/src/routes/director.ts`, `src/routes/render.ts` (produce-local) and `agents.ts`
+  (stage events)
+- Create: `viral-factory-gateway/src/routes/agents-activity.test.ts`
+- Create: `src/studio/agentActivity.ts` and `agentActivity.test.ts` (pure state reducer)
+- Create: `src/hooks/useAgentActivity.ts`, `src/components/agents/ControlRoom.tsx`,
+  `src/components/agents/AgentStation.tsx`, `src/components/agents/controlRoom.css`
+- Modify: `src/App.tsx` (mounts `<ControlRoom />` once, floating)
+
+**Interfaces:**
+- Consumes: `activityBus`, `ActivityEvent` (Task 5).
+- Produces:
+  - `GET /v1/agents/activity?after=N` (license) → `{ ok: true; events: ActivityEvent[]; nextAfter: number }`, with no
+    `licenseId` in each event.
+  - `GET /v1/agents/activity/stream` (license; the token can also come as `?token=` because `EventSource` can't send
+    headers):
+    - `text/event-stream`;
+    - one `event: activity` per event;
+    - `: ping` every 15 s;
+    - closes and unsubscribes when the client leaves.
+  - Stage events:
+    - `director.ts` emits `stage: 'script'`, then `'director'`, then `'producer'`, with
+      `handoff` + `to: 'producer'` when passing the plan along;
+    - `produce-local` emits `stage: 'render'` at the start and at the end;
+    - `/inspect` emits `stage: 'inspector'`;
+    - a targeted retry emits `stage: 'fix'`;
+    - the Guardian emits `agent: 'guardian'` on every `system-check`.
+  - `export interface ControlRoomState { agents: Record<AgentId, { state: AgentState; last?: string; provider?: string; ms?: number; history: ActivityEvent[] }>; stages: Record<PipelineStage, { status: 'pending' | 'active' | 'done' | 'skipped'; ms?: number }>; log: ActivityEvent[]; quotaLeft?: number; budget?: { used: number; max: number }; jobId?: string; lastSeq: number; handoffs: Array<{ from: AgentId; to: AgentId; at: number }> }`
+  - `export function reduceActivity(s: ControlRoomState, e: ActivityEvent, now: number): ControlRoomState` and
+    `export const initialControlRoom: ControlRoomState`.
+  - `useAgentActivity(cfg)`:
+    - SSE through `EventSource`;
+    - if it fails twice, polling every 3 s with `after`;
+    - only while the tab is visible.
+
+**Look** (exact copy fixed by the spec):
+- Title «Sala de control». Live badge «● en vivo», or «○ sin conexión».
+- Station names: «Director», «Productor», «Inspector», «Guardián».
+- State labels:
+
+  | State | Label |
+  |---|---|
+  | `idle` | en reposo |
+  | `thinking` | pensando… |
+  | `working` | trabajando |
+  | `handoff` | pasando el trabajo |
+  | `done` | listo |
+  | `rules` | reglas |
+  | `error` | error |
+
+- Stages: «Guion ▸ Director ▸ Productor ▸ Render ▸ Inspector ▸ Ajuste».
+
+**Style:**
+- Dark glass: `backdrop-filter: blur(14px)`, a translucent background over the Studio colours (`src/ui/styles.ts`).
+- Animated orb per state:
+  - `idle` breathes over 4 s;
+  - `thinking` pulses over 1.2 s;
+  - `working` shows a progress ring;
+  - `rules` turns amber;
+  - `error` turns red.
+- Each handoff moves a light along the line between stations (CSS animation of 900 ms).
+- With `prefers-reduced-motion: reduce`, there are no animations, only colours.
+- Collapsed: a 320 px chip in the bottom-right corner. Expanded: a full-screen overlay. The «⤢» button toggles between
+  them, and the choice is saved in `vf_control_room_ui`.
+- Clicking a station opens its last 10 decisions.
+- Before writing the component, use the `frontend-design:frontend-design` skill.
+
+- [ ] **Step 1: Failing tests.**
+  - `agentActivity.test.ts`:
+    - `thinking` from the Director → `agents.director.state === 'thinking'`;
+    - `handoff` with `to: 'producer'` → adds to `handoffs`, and the Producer goes to `working`;
+    - `stage: 'render'` → `stages.render.status === 'active'`, and the earlier stages become `done`;
+    - a new `jobId` → resets `stages`;
+    - `log` keeps at most 50 events;
+    - a repeated or older `seq` → ignored.
+  - `agents-activity.test.ts`:
+    - no license → 401;
+    - `?after` filters;
+    - another license's events don't show up;
+    - the stream sends a `text/event-stream` header and at least one emitted event. Use a real socket with
+      `app.listen({ port: 0 })`, because `inject` doesn't read open streams.
+
+- [ ] **Step 2: Run and see them fail. Implement the routes, the stage events, the reducer, the hook and the
+  components.**
+
+- [ ] **Step 3: `tsc` in both projects and the tests.**
+  - In the built-in browser, with the token: start an easy-mode production.
+  - Check that the stations change state, that the handoff light moves, and that the log fills in.
+  - Take a screenshot of the expanded view as evidence.
+  - Check with reduced motion emulated.
+
+- [ ] **Step 4: Commit** the new files.
 
 ## Phase 6 — Polish and real checks
 

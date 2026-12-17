@@ -241,6 +241,29 @@ usando las estrategias actuales.
 Un panel en el Studio, junto al indicador del Gateway, que muestra `/v1/agents/system-check`: semáforos y pasos para
 arreglar.
 
+### 8.8 b) «Sala de control de agentes» (aprobada por el dueño)
+
+Un mini monitor en vivo donde se ve a los agentes trabajar y convivir.
+
+- **Gateway:** un bus de actividad en memoria por licencia (`engines/agents/activity-bus.ts`).
+  - Guarda los últimos 200 eventos, numerados.
+  - `GET /v1/agents/activity?after=N` devuelve los eventos desde N.
+  - `GET /v1/agents/activity/stream` los envía en directo (eventos de servidor, SSE) con un latido cada 15 s.
+  - No necesita PostgreSQL.
+  - Emiten eventos el cliente de IA de los agentes (inicio, fin, proveedor, modelo, ms, reparación, caída a reglas),
+    las rutas de director, agentes y produce-local (etapas) y el Guardián.
+  - Todo texto pasa por `redactSecrets`.
+- **Estudio:**
+  - Panel flotante en una esquina, plegable y ampliable a pantalla completa.
+  - Cuatro estaciones: Director, Productor, Inspector y Guardián. Cada una tiene estado (`idle`, `thinking`,
+    `working`, `handoff`, `done`, `rules`, `error`), con su animación propia.
+  - Cuando un agente pasa trabajo al siguiente, una luz viaja por la línea que los une.
+  - Recorrido del vídeo: Guion ▸ Director ▸ Productor ▸ Render ▸ Inspector ▸ Ajuste, con el tiempo de cada etapa.
+  - Registro en vivo. Al pulsar un agente, se ven sus últimas decisiones y su porqué.
+  - Medidores: cupo de IA y llamadas del vídeo sobre el presupuesto.
+  - Estilo oscuro de cristal, con los colores del Studio. Respeta `prefers-reduced-motion`.
+  - Si se corta el canal en directo, consulta cada 3 s.
+
 ### 8.9 Compatibilidad
 
 - Solo se **añaden** campos y rutas. Las respuestas actuales de `/v1/director/*` y `/v1/render/produce-local` mantienen
@@ -317,7 +340,7 @@ Reglas:
 2. **Modo fácil al nivel del Modo IA** (8.7, sin agentes todavía).
 3. **Núcleo de agentes + Director IA + Productor IA** (8.1–8.3), en el modo fácil y en el Modo IA (8.10 e).
 4. **Inspector de vídeo + reintento dirigido** (8.5 A y B) + informe en el modo fácil y el Modo IA.
-5. **Inspector del sistema + panel «Estado del equipo»** (8.5 C y 8.8).
+5. **Inspector del sistema + panel «Estado del equipo»** (8.5 C y 8.8) **+ «Sala de control de agentes»** (8.8 b).
 6. **Pulido:**
    - tests de todo el flujo;
    - investigar el test ASS que falla;
