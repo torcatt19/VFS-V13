@@ -37,3 +37,11 @@ export interface AgentLlm {
   available(): boolean;
   vision(): boolean;
 }
+
+/** Ajuste de estilo por escena decidido por los agentes (Director/Productor). */
+export interface SceneStyle {
+  transition?: 'cut' | 'whip' | 'zoom' | 'fade';
+  motion?: 'zoom_in' | 'zoom_out' | 'pan_right' | 'static';
+  sfx?: 'boom' | 'whoosh' | 'pop' | 'riser' | 'none';
+  characterBeat?: 'none' | 'enter' | 'pause_side' | 'walk_across';
+}
