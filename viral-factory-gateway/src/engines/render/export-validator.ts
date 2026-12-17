@@ -58,6 +58,8 @@ export interface ExportProjectPayload {
   preset?: 'medium' | 'veryfast';
   /** Personaje(s) ya decididos por el Gateway (rutas de PNG absolutas). */
   characterOverlays?: CharacterOverlaySpec[];
+  /** Mezcla decidida por el Productor (ya validada en la ruta). */
+  audioMix?: { loudnessTarget?: number; musicDuckDb?: number };
   scenes: ExportSceneInput[];
 }
 
