@@ -190,3 +190,12 @@ test('un clip subido a mano nunca lleva la marca de generado', () => {
   const e = { ...emptyEdit(), source: 'upload' as const, uploadUrl: 'http://x/up_1.mp4', uploadKind: 'video' as const, generated: false };
   assert.deepEqual(buildSceneMedia([e])![0], { kind: 'video', url: 'http://x/up_1.mp4' });
 });
+
+test('buildSceneOverrides: solo las escenas tocadas van como ajuste; el resto es null (decide el Director)', async () => {
+  const { buildSceneOverrides } = await import('./createVideoView.ts');
+  const edits = [emptyEdit(), { source: 'stock' as const, query: ' mar ' }, emptyEdit(), { source: 'text' as const }];
+  assert.equal(buildSceneOverrides(edits, [false, false, false, false]), undefined, 'nada tocado → sin ajustes');
+  assert.deepEqual(buildSceneOverrides(edits, [false, true, false, false]), [null, { kind: 'stock', query: 'mar' }, null, null]);
+  assert.deepEqual(buildSceneOverrides(edits, [false, false, false, true]), [null, null, null, { kind: 'text' }], 'elegir «solo texto» a propósito cuenta');
+  assert.deepEqual(buildSceneOverrides([{ source: 'upload' }], [true]), undefined, 'una subida a medias no es un ajuste');
+});

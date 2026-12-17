@@ -1,9 +1,8 @@
 ﻿import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { AlertTriangle, Clapperboard, Download, RotateCcw, X } from 'lucide-react';
 import { EnginesCatalogPanel } from './resources/EnginesCatalogPanel.tsx';
-import { GenerativePanel } from './GenerativePanel.tsx';
 import { EasyCreatePanel } from './EasyCreatePanel.tsx';
-import { SceneEditor } from './SceneEditor.tsx';
+import { ScenePlanEditor } from './ScenePlanEditor.tsx';
 import { GatewayVideo } from './resources/GatewayVideo.tsx';
 import { cancelRenderJobM4, checkGatewayHealth, loadGatewayConfig, saveGatewayConfig, uploadLocalMediaM3, type GatewayConfig } from '../studio/gatewayClient.ts';
 import {
@@ -25,7 +24,6 @@ import { qcSummary } from '../studio/enginesView.ts';
 import {
   buildChoices,
   buildSceneMedia,
-  DEFAULT_SCRIPT_PREFS,
   SCRIPT_MOODS,
   SCRIPT_TEMPLATES,
   SCRIPT_SUBTITLE_STYLES,
@@ -38,11 +36,9 @@ import {
   estimateScript,
   jobSettled,
   originLabel,
-  parseScriptPrefs,
   placeholderCount,
   resizeEdits,
   resolveChoice,
-  sceneWarnings,
   scriptOriginLabel,
   type CreateAspect,
   type CreateKind,
@@ -56,6 +52,7 @@ import { chip as sharedChip } from '../ui/styles.ts';
 import { requestProductMode } from '../ui/ModeSwitch.tsx';
 import { CharacterPicker } from './CharacterPicker.tsx';
 import { readCharacterSelection, toRequestCharacter } from '../studio/characterSelection.ts';
+import { loadSharedCreatePrefs, saveSharedCreatePrefs } from '../studio/sharedCreatePrefs.ts';
 const chip = (active: boolean) => sharedChip(active);
 
 interface Props {
@@ -71,15 +68,6 @@ interface Props {
 type Phase = 'form' | 'running' | 'done' | 'error';
 
 const SPLIT_KEY = 'vf_create_split';
-const PREFS_KEY = 'vf_create_script_prefs';
-
-function loadPrefs() {
-  try {
-    return parseScriptPrefs(window.localStorage.getItem(PREFS_KEY));
-  } catch {
-    return { ...DEFAULT_SCRIPT_PREFS };
-  }
-}
 
 
 const EASY_KEY = 'vf_create_easy';
@@ -103,7 +91,7 @@ export function CreateVideoPanel(props: Props) {
 }
 
 function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt = '', initialAspect = '9:16', onUseClip, onEasy }: Props & { onEasy: () => void }) {
-  const prefs0 = useRef(loadPrefs());
+  const prefs0 = useRef(loadSharedCreatePrefs());
   const [tab, setTab] = useState<'crear' | 'motores'>('crear');
   const [mode, setMode] = useState<CreateMode>('single');
   const [kind, setKind] = useState<CreateKind>('t2v');
@@ -163,7 +151,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const aiImageAvailable = Boolean(caps?.aiImage.available);
   const baseCheck = scriptMode ? canSubmitScript(script, online) : canSubmit(prompt, kind, imageUrl, choice);
   const submitCheck = scriptMode && baseCheck.ok && sceneUploading ? { ok: false, reason: 'Espera a que termine la subida del archivo.' } : scriptMode && baseCheck.ok && planError ? { ok: false, reason: planError } : baseCheck;
-  const warnings = scriptMode ? sceneWarnings(edits, aiAvailable, aiImageAvailable) : [];
 
   useEffect(() => {
     mounted.current = true;
@@ -232,11 +219,8 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
 
   // Recuerda tus ajustes de estilo (nunca el guion ni los archivos).
   useEffect(() => {
-    try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ subStyle, mood, withMusic, withVoice, cta, handle, aspect }));
-    } catch {
-      /* sin almacenamiento */
-    }
+    // useAgents lo gobierna el modo fácil: se conserva lo ya guardado.
+    saveSharedCreatePrefs({ subStyle, mood, withMusic, withVoice, cta, handle, aspect, useAgents: loadSharedCreatePrefs().useAgents });
   }, [subStyle, mood, withMusic, withVoice, cta, handle, aspect]);
 
   // Vista previa de las escenas del guion (con espera para no preguntar en cada tecla).
@@ -629,11 +613,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   {planError && <p role="alert" className="text-sm text-vf-danger">{planError}</p>}
                   {!planError && planScenes.length === 0 && <p className="text-sm text-vf-muted">Escribe tu guion y aquí aparecerán sus escenas.</p>}
                   {planScenes.length > 0 && (
-                    <SceneEditor scenes={planScenes} edits={edits} onChange={setEdits} disabled={busy} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current} onUploadingChange={setSceneUploading} />
-                  )}
-                  {warnings.map((w) => <p key={w} className="text-xs text-vf-warn">{w}</p>)}
-                  {planScenes.length > 0 && (
-                    <GenerativePanel script={script.trim()} aspect={aspect} mood={mood} sceneCount={planScenes.length} edits={edits} onEdits={setEdits} disabled={busy || sceneUploading} getConfig={() => cfgRef.current} />
+                    <ScenePlanEditor scenes={planScenes} edits={edits} onEdits={setEdits} script={script.trim()} aspect={aspect} mood={mood} disabled={busy} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current} onUploadingChange={setSceneUploading} />
                   )}
                 </div>
               )}

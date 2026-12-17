@@ -232,6 +232,18 @@ export function buildSceneMedia(edits: SceneEdit[]): SceneMediaItem[] | undefine
   return items.some((x) => x !== null) ? items : undefined;
 }
 
+/** Modo fácil: solo las escenas que la persona tocó (`touched[i]`) viajan como ajuste; el resto es null = «el Director decide».
+ *  «Solo texto» elegido a propósito sí cuenta. Una subida a medias no es un ajuste. Sin ajustes válidos → undefined. */
+export function buildSceneOverrides(edits: SceneEdit[], touched: boolean[]): SceneMediaItem[] | undefined {
+  const built = buildSceneMedia(edits) ?? edits.map(() => null);
+  const items: SceneMediaItem[] = edits.map((e, i) => {
+    if (!touched[i]) return null;
+    if (e.source === 'text') return { kind: 'text' };
+    return built[i] ?? null;
+  });
+  return items.some((x) => x !== null) ? items : undefined;
+}
+
 /** Aplica los clips importados (ruta generativa) a las escenas correspondientes; las demás escenas no se tocan. */
 export function applyImportedClips(edits: SceneEdit[], clips: Array<{ scene: number; url: string }>): SceneEdit[] {
   const byScene = new Map(clips.map((c) => [c.scene, c]));
