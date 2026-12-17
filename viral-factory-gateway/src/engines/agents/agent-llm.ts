@@ -1,0 +1,126 @@
+import type { CloudflareTextGenerator } from '../render/text-gen-cloudflare.js';
+import type { AiCompleteRequest, AiCompleteResponse, LabeledImageInput } from '../ai/router.js';
+import { activityBus } from './activity-bus.js';
+import type { AgentCallMeta, AgentLlm } from './types.js';
+
+export type { AgentCallMeta, AgentLlm } from './types.js';
+
+export type TextGen = Pick<CloudflareTextGenerator, 'generate' | 'remaining' | 'planningModel'>;
+export interface AgentRouter {
+  complete(req: AiCompleteRequest): Promise<AiCompleteResponse>;
+  getHealth(): { configuredProviders: readonly string[] };
+}
+
+const DEFAULT_TIMEOUT_MS = 15000;
+const DEFAULT_PROVIDERS = 'cloudflare,groq,openrouter';
+
+export function agentsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.VF_AGENTS !== 'off';
+}
+
+/** Extrae el primer bloque {...} o [...] (también dentro de fences ```json). */
+export function extractJson(text: string): unknown {
+  const src = String(text ?? '');
+  const fence = src.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates = fence ? [fence[1], src] : [src];
+  for (const c of candidates) {
+    const start = c.search(/[{[]/);
+    if (start < 0) continue;
+    const open = c[start];
+    const close = open === '{' ? '}' : ']';
+    for (let end = c.lastIndexOf(close); end > start; end = c.lastIndexOf(close, end - 1)) {
+      try { return JSON.parse(c.slice(start, end + 1)); } catch { /* probar un cierre anterior */ }
+    }
+  }
+  throw new Error('No se encontró JSON en la respuesta');
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timeout ${ms}ms`)), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; env?: NodeJS.ProcessEnv }): AgentLlm {
+  const env = deps.env ?? process.env;
+  const order = (env.VF_AGENT_PROVIDERS || DEFAULT_PROVIDERS).split(',').map((s) => s.trim()).filter(Boolean);
+
+  const routerProviders = (): readonly string[] => {
+    try { return deps.router?.getHealth().configuredProviders ?? []; } catch { return []; }
+  };
+  const vision = (): boolean => {
+    if (!agentsEnabled(env) || !deps.router) return false;
+    const p = routerProviders();
+    return p.includes('groq') || p.includes('openrouter');
+  };
+  const usable = (provider: string, withImages: boolean): boolean => {
+    if (provider === 'cloudflare') return !!deps.textGen && !withImages;
+    if (!deps.router) return false;
+    if (!routerProviders().includes(provider)) return false;
+    return !withImages || provider === 'groq' || provider === 'openrouter';
+  };
+  const available = (): boolean => agentsEnabled(env) && order.some((p) => usable(p, false));
+
+  async function callOnce(
+    provider: string, system: string, user: string, images: LabeledImageInput[] | undefined, timeoutMs: number,
+  ): Promise<{ text: string; model: string }> {
+    if (provider === 'cloudflare') {
+      const tg = deps.textGen!;
+      const model = tg.planningModel;
+      const text = await withTimeout(tg.generate(system, user, { model, temperature: 0.4, timeoutMs }), timeoutMs);
+      return { text, model };
+    }
+    const res = await withTimeout(deps.router!.complete({
+      preferredProvider: provider as AiCompleteRequest['preferredProvider'],
+      systemPrompt: system, prompt: user, responseFormat: 'json',
+      ...(images?.length ? { images } : {}),
+    }), timeoutMs);
+    return { text: res.text, model: res.model };
+  }
+
+  return {
+    available,
+    vision,
+    async json<T>(p: {
+      system: string; user: string; validate: (raw: unknown) => T | null;
+      images?: LabeledImageInput[]; timeoutMs?: number;
+      trace?: { agent: import('./types.js').AgentId; jobId?: string; licenseId: string };
+    }): Promise<{ data: T; meta: AgentCallMeta } | null> {
+      const tr = p.trace;
+      const quota = (): number | undefined => { try { return deps.textGen?.remaining(); } catch { return undefined; } };
+      if (tr) activityBus.emit({ licenseId: tr.licenseId, agent: tr.agent, jobId: tr.jobId, state: 'thinking', text: 'Pensando…', quotaLeft: quota() });
+      const finishRules = (text: string) => {
+        if (tr) activityBus.emit({ licenseId: tr.licenseId, agent: tr.agent, jobId: tr.jobId, state: 'rules', text, quotaLeft: quota() });
+        return null;
+      };
+      if (!agentsEnabled(env)) return finishRules('IA desactivada: reglas');
+
+      const timeoutMs = p.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const withImages = !!p.images?.length;
+      const started = Date.now();
+      for (const provider of order) {
+        if (!usable(provider, withImages)) continue;
+        try {
+          let r = await callOnce(provider, p.system, p.user, p.images, timeoutMs);
+          let repaired = false;
+          let data: T | null = null;
+          try { data = p.validate(extractJson(r.text)); } catch { data = null; }
+          if (data === null) {
+            repaired = true;
+            const fix = `${p.user}\n\nTu respuesta anterior no fue JSON válido o no cumplía el esquema. Responde SOLO con el JSON corregido, sin texto adicional.`;
+            r = await callOnce(provider, p.system, fix, p.images, timeoutMs);
+            try { data = p.validate(extractJson(r.text)); } catch { data = null; }
+            if (data === null) return finishRules('Respuesta de IA inválida: reglas');
+          }
+          const meta: AgentCallMeta = { provider, model: r.model, ms: Date.now() - started, repaired };
+          if (tr) activityBus.emit({ licenseId: tr.licenseId, agent: tr.agent, jobId: tr.jobId, state: 'done', text: 'Listo', provider, model: r.model, ms: meta.ms, quotaLeft: quota() });
+          return { data, meta };
+        } catch {
+          continue; // cupo, red o timeout: siguiente proveedor
+        }
+      }
+      return finishRules('Sin IA disponible: reglas');
+    },
+  };
+}

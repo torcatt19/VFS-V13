@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAgentLlm, agentsEnabled, extractJson } from './agent-llm.js';
+import { activityBus } from './activity-bus.js';
+
+const validate = (raw: unknown) => (raw && typeof raw === 'object' && 'ok' in (raw as object) ? (raw as { ok: number }) : null);
+const env = (extra: Record<string, string> = {}) => ({ VF_AGENT_PROVIDERS: 'cloudflare,groq,openrouter', ...extra }) as NodeJS.ProcessEnv;
+
+function fakeTextGen(answers: Array<string | Error | 'hang'>) {
+  let i = 0;
+  const calls: unknown[] = [];
+  return {
+    calls,
+    generate: async (_s: string, _u: string, opts: { timeoutMs?: number }) => {
+      calls.push(opts);
+      const a = answers[Math.min(i++, answers.length - 1)];
+      if (a === 'hang') return new Promise<string>(() => {});
+      if (a instanceof Error) throw a;
+      return a;
+    },
+    remaining: () => 42,
+    planningModel: 'cf-model',
+  };
+}
+function fakeRouter(answers: Array<string | Error>, providers: string[] = ['groq']) {
+  let i = 0;
+  const calls: Array<Record<string, unknown>> = [];
+  return {
+    calls,
+    complete: async (req: Record<string, unknown>) => {
+      calls.push(req);
+      const a = answers[Math.min(i++, answers.length - 1)];
+      if (a instanceof Error) throw a;
+      return { provider: String(req.preferredProvider), model: 'm', text: a, latencyMs: 1 };
+    },
+    getHealth: () => ({ configuredProviders: providers }),
+  };
+}
+
+test('extractJson con fences y texto previo', () => {
+  assert.deepEqual(extractJson('Claro:\n```json\n{"a":1}\n```\nfin'), { a: 1 });
+  assert.deepEqual(extractJson('texto [1,2] mas'), [1, 2]);
+  assert.throws(() => extractJson('sin json'));
+});
+
+test('agentsEnabled', () => {
+  assert.equal(agentsEnabled({} as NodeJS.ProcessEnv), true);
+  assert.equal(agentsEnabled({ VF_AGENTS: 'off' } as NodeJS.ProcessEnv), false);
+});
+
+test('JSON valido a la primera', async () => {
+  const llm = createAgentLlm({ textGen: fakeTextGen(['{"ok":1}']), env: env() });
+  const r = await llm.json({ system: 's', user: 'u', validate });
+  assert.equal(r?.data.ok, 1);
+  assert.equal(r?.meta.repaired, false);
+  assert.equal(r?.meta.provider, 'cloudflare');
+  assert.equal(r?.meta.model, 'cf-model');
+});
+
+test('invalido y luego valido -> repaired', async () => {
+  const llm = createAgentLlm({ textGen: fakeTextGen(['no json', '{"ok":2}']), env: env() });
+  const r = await llm.json({ system: 's', user: 'u', validate });
+  assert.equal(r?.data.ok, 2);
+  assert.equal(r?.meta.repaired, true);
+});
+
+test('invalido dos veces -> null', async () => {
+  const llm = createAgentLlm({ textGen: fakeTextGen(['no', 'tampoco']), env: env({ VF_AGENT_PROVIDERS: 'cloudflare' }) });
+  assert.equal(await llm.json({ system: 's', user: 'u', validate }), null);
+});
+
+test('primer proveedor lanza (cupo) -> usa el segundo', async () => {
+  const router = fakeRouter(['{"ok":3}']);
+  const llm = createAgentLlm({ textGen: fakeTextGen([new Error('quota')]), router, env: env() });
+  const r = await llm.json({ system: 's', user: 'u', validate });
+  assert.equal(r?.data.ok, 3);
+  assert.equal(r?.meta.provider, 'groq');
+  assert.equal(router.calls[0].responseFormat, 'json');
+});
+
+test('VF_AGENTS=off no llama a nadie', async () => {
+  const tg = fakeTextGen(['{"ok":1}']);
+  const llm = createAgentLlm({ textGen: tg, env: env({ VF_AGENTS: 'off' }) });
+  assert.equal(llm.available(), false);
+  assert.equal(await llm.json({ system: 's', user: 'u', validate }), null);
+  assert.equal(tg.calls.length, 0);
+});
+
+test('timeout pasa al siguiente proveedor', async () => {
+  const router = fakeRouter(['{"ok":4}']);
+  const llm = createAgentLlm({ textGen: fakeTextGen(['hang']), router, env: env() });
+  const r = await llm.json({ system: 's', user: 'u', validate, timeoutMs: 30 });
+  assert.equal(r?.meta.provider, 'groq');
+});
+
+test('con imagenes solo proveedores con vision', async () => {
+  const tg = fakeTextGen(['{"ok":1}']);
+  const router = fakeRouter(['{"ok":5}'], ['groq']);
+  const llm = createAgentLlm({ textGen: tg, router, env: env() });
+  assert.equal(llm.vision(), true);
+  const r = await llm.json({ system: 's', user: 'u', validate, images: [{ label: 'f1', base64: 'AAAA' }] });
+  assert.equal(r?.meta.provider, 'groq');
+  assert.equal(tg.calls.length, 0);
+  const noVis = createAgentLlm({ textGen: tg, router: fakeRouter(['{"ok":1}'], ['cloudflare']), env: env() });
+  assert.equal(noVis.vision(), false);
+  assert.equal(await noVis.json({ system: 's', user: 'u', validate, images: [{ label: 'f1', base64: 'AAAA' }] }), null);
+});
+
+test('trace emite thinking y done / rules', async () => {
+  const lic = 'lic-trace-1';
+  const llm = createAgentLlm({ textGen: fakeTextGen(['{"ok":1}']), env: env() });
+  await llm.json({ system: 's', user: 'u', validate, trace: { agent: 'director', licenseId: lic, jobId: 'j1' } });
+  const ev = activityBus.since(lic, 0);
+  assert.deepEqual(ev.map((e) => e.state), ['thinking', 'done']);
+  assert.equal(ev[1].provider, 'cloudflare');
+  assert.equal(ev[1].agent, 'director');
+
+  const lic2 = 'lic-trace-2';
+  const bad = createAgentLlm({ textGen: fakeTextGen(['x', 'y']), env: env({ VF_AGENT_PROVIDERS: 'cloudflare' }) });
+  assert.equal(await bad.json({ system: 's', user: 'u', validate, trace: { agent: 'producer', licenseId: lic2 } }), null);
+  assert.deepEqual(activityBus.since(lic2, 0).map((e) => e.state), ['thinking', 'rules']);
+});
