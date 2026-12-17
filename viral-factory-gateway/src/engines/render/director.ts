@@ -62,6 +62,9 @@ export interface DirectorInput {
   visualStyle?: 'auto' | 'stickman';
   /** Personaje elegido en el Studio: produce-local lo dibuja bajo los subtítulos. Sin clave = sin personaje. */
   character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' };
+  /** Ajustes por escena hechos por la persona: null = «el Director decide»; un valor sustituye el sceneMedia de esa escena.
+   *  Si la longitud no coincide con el número de escenas se ignora entero. */
+  sceneOverrides?: Array<SceneMediaSpec | null>;
 }
 export interface AgentNote { agent: 'guionista' | 'director' | 'productor' | 'calidad'; text: string }
 
@@ -82,7 +85,7 @@ export interface Brief {
     ctaText?: string;
     watermarkHandle?: string;
     progressBar: boolean;
-    sceneMedia: Array<{ kind: SceneMediaSpec['kind']; query?: string; prompt?: string; variant?: number; camera?: SceneMediaSpec['camera'] } | null>;
+    sceneMedia: Array<{ kind: SceneMediaSpec['kind']; url?: string; generated?: boolean; query?: string; prompt?: string; variant?: number; camera?: SceneMediaSpec['camera'] } | null>;
     /** Rutas que la ESTRATEGIA de este intento permite. La producción no prueba otras aunque el Gateway las tenga
      *  (p. ej. el intento 2 «sin IA» no debe volver a la IA en la escalera de una escena). */
     allowedRoutes: LadderCapabilities;
@@ -236,7 +239,10 @@ export function buildBrief(input: DirectorInput, rawCaps: LadderCapabilities, at
     ? planSceneMix(plan.scenes.map((sc, i) => ({ text: sc.text, prompt: sb.shots[i]?.prompt, query: sb.shots[i]?.stock })), caps, { purpose: purpose.id, visualStyle: input.visualStyle })
     : [];
   const queries = plan.scenes.map((sc, i) => sb.shots[i]?.stock || stockQueryFor(sc.text));
+  const overrides = Array.isArray(input.sceneOverrides) && input.sceneOverrides.length === plan.scenes.length ? input.sceneOverrides : undefined;
   const sceneMedia: Brief['body']['sceneMedia'] = plan.scenes.map((sc, i) => {
+    const manual = overrides?.[i];
+    if (manual) return { ...manual };
     const query = queries[i];
     const prevQuery = i > 0 ? queries[i - 1] : undefined;
     const visual = composeImagePrompt(sb, i);

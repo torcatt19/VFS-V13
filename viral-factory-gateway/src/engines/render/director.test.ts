@@ -146,3 +146,16 @@ test('director: character → body.character idéntico; sin character no hay cla
   const without = buildBrief({ text: TEXT, purpose: 'viral' }, ALL, 1);
   assert.equal('character' in without.body, false);
 });
+
+test('director: sceneOverrides sustituye solo las escenas con valor; null = decide el Director; longitud distinta = se ignora', () => {
+  const base = buildBrief({ text: TEXT, purpose: 'viral' }, ALL, 1);
+  const n = base.body.sceneMedia.length;
+  assert.ok(n >= 2);
+  const overrides = Array.from({ length: n }, (_, i) => (i === 1 ? { kind: 'stock' as const, query: 'mar' } : null));
+  const b = buildBrief({ text: TEXT, purpose: 'viral', sceneOverrides: overrides }, ALL, 1);
+  assert.deepEqual(b.body.sceneMedia[1], { kind: 'stock', query: 'mar' });
+  assert.deepEqual(b.body.sceneMedia[0], base.body.sceneMedia[0]);
+  assert.equal(b.body.sceneMedia.length, n);
+  const bad = buildBrief({ text: TEXT, purpose: 'viral', sceneOverrides: [{ kind: 'stock', query: 'mar' }] }, ALL, 1);
+  assert.deepEqual(bad.body.sceneMedia, base.body.sceneMedia, 'otra longitud → ignorado');
+});
