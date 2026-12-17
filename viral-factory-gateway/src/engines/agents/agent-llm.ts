@@ -1,7 +1,7 @@
 import type { CloudflareTextGenerator } from '../render/text-gen-cloudflare.js';
 import type { AiCompleteRequest, AiCompleteResponse, LabeledImageInput } from '../ai/router.js';
 import { activityBus } from './activity-bus.js';
-import type { AgentCallMeta, AgentLlm } from './types.js';
+import type { AgentCallMeta, AgentLlm, AgentTrace } from './types.js';
 
 export type { AgentCallMeta, AgentLlm } from './types.js';
 
@@ -42,7 +42,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; env?: NodeJS.ProcessEnv }): AgentLlm {
+export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; env?: NodeJS.ProcessEnv; now?: () => number }): AgentLlm {
+  const now = deps.now ?? Date.now;
   const env = deps.env ?? process.env;
   const order = (env.VF_AGENT_PROVIDERS || DEFAULT_PROVIDERS).split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -85,7 +86,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
     async json<T>(p: {
       system: string; user: string; validate: (raw: unknown) => T | null;
       images?: LabeledImageInput[]; timeoutMs?: number;
-      trace?: { agent: import('./types.js').AgentId; jobId?: string; licenseId: string };
+      trace?: AgentTrace;
     }): Promise<{ data: T; meta: AgentCallMeta } | null> {
       const tr = p.trace;
       const quota = (): number | undefined => { try { return deps.textGen?.remaining(); } catch { return undefined; } };
@@ -97,28 +98,36 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
       if (!agentsEnabled(env)) return finishRules('IA desactivada: reglas');
 
       const timeoutMs = p.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const deadline = now() + timeoutMs + 5000;
       const withImages = !!p.images?.length;
-      const started = Date.now();
       for (const provider of order) {
         if (!usable(provider, withImages)) continue;
+        const left = () => deadline - now();
+        if (left() <= 0) break;
+        const started = now();
+        let r: { text: string; model: string };
         try {
-          let r = await callOnce(provider, p.system, p.user, p.images, timeoutMs);
-          let repaired = false;
-          let data: T | null = null;
-          try { data = p.validate(extractJson(r.text)); } catch { data = null; }
-          if (data === null) {
-            repaired = true;
-            const fix = `${p.user}\n\nTu respuesta anterior no fue JSON válido o no cumplía el esquema. Responde SOLO con el JSON corregido, sin texto adicional.`;
-            r = await callOnce(provider, p.system, fix, p.images, timeoutMs);
-            try { data = p.validate(extractJson(r.text)); } catch { data = null; }
-            if (data === null) return finishRules('Respuesta de IA inválida: reglas');
-          }
-          const meta: AgentCallMeta = { provider, model: r.model, ms: Date.now() - started, repaired };
-          if (tr) activityBus.emit({ licenseId: tr.licenseId, agent: tr.agent, jobId: tr.jobId, state: 'done', text: 'Listo', provider, model: r.model, ms: meta.ms, quotaLeft: quota() });
-          return { data, meta };
+          r = await callOnce(provider, p.system, p.user, p.images, Math.min(timeoutMs, left()));
         } catch {
-          continue; // cupo, red o timeout: siguiente proveedor
+          continue; // primera llamada: cupo, red o timeout -> siguiente proveedor
         }
+        let repaired = false;
+        let data: T | null = null;
+        try { data = p.validate(extractJson(r.text)); } catch { data = null; }
+        if (data === null) {
+          repaired = true;
+          // La reparación fallida es terminal: nunca se pasa a otro proveedor.
+          if (left() <= 0) return finishRules('Sin tiempo para reparar: reglas');
+          const fix = `${p.user}\n\nTu respuesta anterior no fue JSON válido o no cumplía el esquema. Responde SOLO con el JSON corregido, sin texto adicional.`;
+          try {
+            r = await callOnce(provider, p.system, fix, p.images, Math.min(timeoutMs, left()));
+            data = p.validate(extractJson(r.text));
+          } catch { data = null; }
+          if (data === null) return finishRules('Respuesta de IA inválida: reglas');
+        }
+        const meta: AgentCallMeta = { provider, model: r.model, ms: now() - started, repaired };
+        if (tr) activityBus.emit({ licenseId: tr.licenseId, agent: tr.agent, jobId: tr.jobId, state: 'done', text: 'Listo', provider, model: r.model, ms: meta.ms, quotaLeft: quota() });
+        return { data, meta };
       }
       return finishRules('Sin IA disponible: reglas');
     },

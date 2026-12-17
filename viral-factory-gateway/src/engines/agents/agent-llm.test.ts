@@ -120,3 +120,27 @@ test('trace emite thinking y done / rules', async () => {
   assert.equal(await bad.json({ system: 's', user: 'u', validate, trace: { agent: 'producer', licenseId: lic2 } }), null);
   assert.deepEqual(activityBus.since(lic2, 0).map((e) => e.state), ['thinking', 'rules']);
 });
+
+test('reparacion que lanza es terminal: no se llama al proveedor B', async () => {
+  const router = fakeRouter(['{"ok":9}']);
+  const llm = createAgentLlm({ textGen: fakeTextGen(['basura', new Error('boom')]), router, env: env() });
+  assert.equal(await llm.json({ system: 's', user: 'u', validate }), null);
+  assert.equal(router.calls.length, 0);
+});
+
+test('A agota el timeout y B responde', async () => {
+  const router = fakeRouter(['{"ok":7}']);
+  const llm = createAgentLlm({ textGen: fakeTextGen(['hang']), router, env: env() });
+  const r = await llm.json({ system: 's', user: 'u', validate, timeoutMs: 30 });
+  assert.equal(r?.data.ok, 7);
+  assert.equal(r?.meta.provider, 'groq');
+});
+
+test('deadline agotado por A: B no se llama', async () => {
+  let t = 0;
+  const tg = { ...fakeTextGen([]), generate: async () => { t += 6000; throw new Error('lento'); } };
+  const router = fakeRouter(['{"ok":1}']);
+  const llm = createAgentLlm({ textGen: tg, router, env: env(), now: () => t });
+  assert.equal(await llm.json({ system: 's', user: 'u', validate, timeoutMs: 100 }), null);
+  assert.equal(router.calls.length, 0);
+});
