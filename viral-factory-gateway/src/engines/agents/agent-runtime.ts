@@ -1,0 +1,149 @@
+import type { RouteDeps } from '../../routes/types.js';
+import { CloudflareTextGenerator } from '../render/text-gen-cloudflare.js';
+import { STRATEGIES, VOICE_IDS, type Brief, type DirectorInput } from '../render/director.js';
+import type { LadderCapabilities, SceneMediaSpec } from '../render/scene-media.js';
+import { agentsEnabled, createAgentLlm } from './agent-llm.js';
+import { activityBus } from './activity-bus.js';
+import { directorPlanToBody, runDirectorAgent, type DirectorPlanV2 } from './director-agent.js';
+import { runProducerAgent, type LockedMix, type ProductionMix } from './producer-agent.js';
+import type { AgentLlm, AgentTrace, SceneStyle } from './types.js';
+
+const cache = new WeakMap<object, AgentLlm>();
+let override: AgentLlm | null = null;
+
+/** Cliente de IA de los agentes (memoizado por contexto). Sin credenciales devuelve uno que responde null (= reglas). */
+export function getAgentLlm(deps: RouteDeps): AgentLlm {
+  if (override) return override;
+  let llm = cache.get(deps.ctx);
+  if (!llm) {
+    llm = createAgentLlm({ textGen: CloudflareTextGenerator.fromConfig(deps.ctx.config.cloudflareAi), router: deps.ctx.aiEngine });
+    cache.set(deps.ctx, llm);
+  }
+  return llm;
+}
+
+/** Solo para tests: sustituye el cliente (null = restaurar). */
+export function setAgentLlmForTests(llm: AgentLlm | null): void {
+  override = llm;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Orquestación de los agentes en el flujo del director (modo fácil). Solo AÑADE campos al body; sin IA no cambia nada.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type AgentsRun = { director: 'ai' | 'rules'; producer: 'ai' | 'rules' };
+type Body = Record<string, unknown> & { sceneMedia: Brief['body']['sceneMedia']; character?: { id: string; mode: string } };
+
+const MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
+const SUBTITLES = ['hormozi', 'minimalist', 'gaming', 'cinema'];
+const VOICE_PROVIDERS = ['auto', 'edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'];
+
+/** Clave de las rutas que permite este intento: si cambia, un plan guardado ya no sirve. */
+export function routeKeyFor(rawCaps: LadderCapabilities, attempt: number): string {
+  const s = STRATEGIES[Math.min(Math.max(Math.floor(attempt) || 1, 1), STRATEGIES.length) - 1];
+  return [rawCaps.aiVideo && s.useAi, rawCaps.aiImage && s.useAi, rawCaps.stock && s.useStock].map((b) => (b ? 1 : 0)).join('');
+}
+
+/** Lo que la persona fijó explícitamente (el Productor no puede cambiarlo). */
+export function lockedFromInput(input: DirectorInput, body: { music?: unknown } | Record<string, unknown>): LockedMix {
+  const locked: LockedMix = {};
+  if (input.voice === 'femenina' || input.voice === 'masculina') locked.voiceId = VOICE_IDS[input.voice];
+  if (input.subtitleStyle && input.subtitleStyle !== 'auto') locked.subtitleStyle = input.subtitleStyle;
+  if (input.withMusic === false || body.music === 'none') locked.music = 'none';
+  return locked;
+}
+
+/** Aplica la mezcla del Productor SOLO donde la persona no fijó nada. */
+export function applyProducerMix(body: Body, mix: ProductionMix, input: DirectorInput): Body {
+  const out: Body = { ...body };
+  const voiceOn = out.voiceProvider !== 'none';
+  if (voiceOn && !(input.voice === 'femenina' || input.voice === 'masculina')) {
+    if (mix.voiceId) {
+      out.voiceId = mix.voiceId;
+      if (mix.voiceProvider && VOICE_PROVIDERS.includes(mix.voiceProvider)) out.voiceProvider = mix.voiceProvider;
+    }
+  }
+  if (voiceOn && mix.voiceRate !== undefined) out.voiceRate = mix.voiceRate;
+  if (!input.subtitleStyle || input.subtitleStyle === 'auto') {
+    if (mix.subtitleStyle && SUBTITLES.includes(mix.subtitleStyle)) out.subtitleStyle = mix.subtitleStyle;
+  }
+  const musicOn = out.music !== 'none';
+  if (musicOn) {
+    // La pista de música se elige por el estado de ánimo visual: solo se toca si la persona no eligió uno.
+    if (mix.music && MOODS.includes(mix.music) && (!input.visualMood || input.visualMood === 'auto')) out.visualMood = mix.music;
+    if (mix.musicVolume !== undefined) out.musicVolume = mix.musicVolume;
+  }
+  out.audioMix = { ...mix.audioMix };
+  const n = out.sceneMedia.length;
+  const style: SceneStyle[] = Array.isArray(out.sceneStyle) ? [...(out.sceneStyle as SceneStyle[])] : [];
+  for (let i = 0; i < n; i++) style[i] = { ...(style[i] ?? {}), ...(mix.sfxByScene[i] ? { sfx: mix.sfxByScene[i] } : {}) };
+  out.sceneStyle = style;
+  if (mix.characterMode && out.character && input.character && input.character.mode === 'auto') {
+    out.character = { ...out.character, mode: mix.characterMode };
+  }
+  return out;
+}
+
+export interface AgentsOutcome {
+  body: Brief['body'];
+  plan: DirectorPlanV2 | null;
+  routeKey: string;
+  agentsRun: AgentsRun;
+  notes: { director?: string; productor?: string };
+}
+
+export async function runAgents(a: {
+  llm: AgentLlm; licenseId: string; input: DirectorInput; brief: Brief; rawCaps: LadderCapabilities; attempt: number;
+  radarBlock: string; cachedPlan?: DirectorPlanV2 | null;
+}): Promise<AgentsOutcome> {
+  const { llm, licenseId, input, brief, rawCaps, attempt } = a;
+  const routeKey = routeKeyFor(rawCaps, attempt);
+  const agentsRun: AgentsRun = { director: 'rules', producer: 'rules' };
+  const notes: AgentsOutcome['notes'] = {};
+  if (!agentsEnabled() || !llm.available()) return { body: brief.body, plan: null, routeKey, agentsRun, notes };
+
+  const n = brief.sceneTexts.length;
+  const trace = (agent: AgentTrace['agent']): AgentTrace => ({ agent, licenseId });
+  const say = (e: Parameters<typeof activityBus.emit>[0]) => { try { activityBus.emit(e); } catch { /* el bus nunca rompe la producción */ } };
+  let body = brief.body as Body;
+
+  say({ licenseId, stage: 'script', text: `Producción iniciada: ${n} escenas` });
+
+  // Director
+  let plan: DirectorPlanV2 | null = a.cachedPlan && a.cachedPlan.scenes.length === n ? a.cachedPlan : null;
+  if (!plan) {
+    say({ licenseId, agent: 'director', stage: 'director', state: 'working', text: 'Planificando cada escena' });
+    try {
+      plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), caps: rawCaps, attempt, radarBlock: a.radarBlock, character: !!input.character, trace: trace('director') });
+    } catch { plan = null; }
+    if (plan && plan.scenes.length !== n) plan = null;
+  }
+  if (plan) {
+    agentsRun.director = 'ai';
+    const planned = directorPlanToBody(plan, { sceneMedia: body.sceneMedia as SceneMediaSpec[] });
+    const overrides = Array.isArray(input.sceneOverrides) && input.sceneOverrides.length === n ? input.sceneOverrides : undefined;
+    const sceneMedia = planned.sceneMedia.map((m, i) => (overrides?.[i] ? { ...overrides[i] } : m)) as Body['sceneMedia'];
+    body = { ...body, sceneMedia, sceneStyle: planned.sceneStyle };
+    notes.director = `Plan por IA${plan.meta ? ` (${plan.meta.provider})` : ''}: ${plan.style ? `estilo «${plan.style.slice(0, 80)}», ` : ''}ritmo ${plan.pacing}, ${n} escenas planificadas.`;
+    say({ licenseId, agent: 'director', stage: 'director', state: 'handoff', to: 'producer', text: `Plan listo (${plan.pacing}); paso al Productor` });
+  } else {
+    say({ licenseId, agent: 'director', stage: 'director', state: 'rules', text: 'Director: reglas' });
+  }
+
+  // Productor
+  say({ licenseId, agent: 'producer', stage: 'producer', state: 'working', text: 'Eligiendo voz, música y mezcla' });
+  let mix: ProductionMix | null = null;
+  try {
+    mix = await runProducerAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), userLocked: lockedFromInput(input, body), voices: Object.values(VOICE_IDS), musicMoods: MOODS, character: !!input.character, trace: trace('producer') });
+  } catch { mix = null; }
+  if (mix && mix.source === 'ai') {
+    agentsRun.producer = 'ai';
+    body = applyProducerMix(body, mix, input);
+    notes.productor = `Mezcla por IA${mix.meta ? ` (${mix.meta.provider})` : ''}: volumen de música ${mix.musicVolume ?? 0.16}, sonoridad ${mix.audioMix.loudnessTarget} LUFS, efectos por escena.`;
+  } else {
+    notes.productor = 'Productor: reglas (sin cupo).';
+    say({ licenseId, agent: 'producer', stage: 'producer', state: 'rules', text: 'Productor: reglas (sin cupo)' });
+  }
+  say({ licenseId, stage: 'producer', state: 'done', text: `agentsRun: director=${agentsRun.director}, producer=${agentsRun.producer}` });
+  return { body: body as Brief['body'], plan, routeKey, agentsRun, notes };
+}
