@@ -56,7 +56,11 @@ async function setup(job: ReturnType<typeof makeJob> | null, file: string | null
     const r = await app.inject({ method: 'POST', url: `/v1/agents/inspect/${id}`, headers: { authorization: 'Bearer t' } });
     return { status: r.statusCode, json: r.json() as Record<string, any> };
   };
-  return { post, store, transcribeCalls };
+  const forcePost = async (id: string) => {
+    const r = await app.inject({ method: 'POST', url: `/v1/agents/inspect/${id}?force=1`, headers: { authorization: 'Bearer t' } });
+    return { status: r.statusCode, json: r.json() as Record<string, any> };
+  };
+  return { post, forcePost, store, transcribeCalls };
 }
 
 afterEach(() => { setAgentLlmForTests(null); delete process.env.VF_INSPECTOR_TRANSCRIBE; delete process.env.VF_INSPECTOR_VISION; });
@@ -124,5 +128,24 @@ test('un campo que cambia durante la inspección sobrevive al guardado', async (
   assert.deepEqual(saved.retry, { done: true });
   assert.ok(saved.inspection);
   assert.equal(saved.fileName, 'a.mp4');
+});
+test('segunda llamada devuelve la inspección guardada sin llamar al LLM; ?force=1 la repite', async () => {
+  let calls = 0;
+  setAgentLlmForTests({ ...llm, async json<T>(p: { validate: (r: unknown) => T | null; images?: unknown[] }) { calls++; return llm.json(p as never) as never; } });
+  const { post, forcePost, store: st } = await setup(makeJob());
+  const first = await post('J1');
+  assert.equal(first.status, 200);
+  const after1 = calls;
+  assert.ok(after1 > 0);
+  const second = await post('J1');
+  assert.equal(second.status, 200);
+  assert.equal(calls, after1, 'sin llamadas nuevas');
+  assert.deepEqual(second.json.inspection, first.json.inspection);
+  assert.equal(second.json.cached, true);
+  assert.deepEqual(st.get('J1').result.inspection, first.json.inspection);
+  const forced = await forcePost('J1');
+  assert.equal(forced.status, 200);
+  assert.ok(calls > after1, 'force llama de nuevo');
+  assert.equal(forced.json.cached, undefined);
 });
 let store: Map<string, any> | undefined;

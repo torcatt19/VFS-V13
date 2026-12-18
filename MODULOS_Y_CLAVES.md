@@ -57,3 +57,20 @@ Funciona con tu `HUGGINGFACE_API_KEYS` actual. Una cuenta gratuita tiene una cuo
 | AnimateDiff-Lightning | animación corta | sin comprobar |
 
 Los que no están comprobados se usan solo como respaldo, nunca como primera opción.
+
+## Equipo de agentes IA (Director, Productor, Inspector)
+
+No necesita ninguna clave nueva: usa la IA de texto que ya tengas (Cloudflare) y, para que el Inspector mire fotogramas, una clave de Groq u OpenRouter. Sin ninguna, todo funciona igual con las reglas de siempre y el informe del vídeo dice «reglas» en vez de «IA».
+
+Variables opcionales en `viral-factory-gateway/.env` (ver `.env.example`):
+
+| Variable | Defecto | Para qué |
+|---|---|---|
+| `VF_AGENTS` | `auto` | `off` apaga los agentes (reglas) |
+| `VF_AGENT_PROVIDERS` | `cloudflare,groq,openrouter` | orden de proveedores |
+| `VF_INSPECTOR_VISION` | `auto` | visión del Inspector |
+| `VF_INSPECTOR_MIN_SCORE` | `70` | nota mínima |
+| `VF_INSPECTOR_MAX_RETRIES` | `1` | arreglos automáticos |
+| `VF_INSPECTOR_TRANSCRIBE` | `off` | `on` compara el audio con el guion |
+
+En el Studio: casilla «Equipo de agentes» en el Modo IA, informe del equipo bajo cada vídeo, «Corregir con el Inspector», chip «Estado del equipo» y Sala de control. Tras cambiar `.env` hay que reiniciar el Gateway.

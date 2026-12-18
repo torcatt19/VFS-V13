@@ -122,7 +122,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     return { ok: true, planId, ...out };
   });
 
-  /** POST /v1/agents/inspect/:jobId: el Inspector revisa el vídeo ya producido. 0 créditos; guarda result.inspection. */
+  /** POST /v1/agents/inspect/:jobId: el Inspector revisa el vídeo ya producido. 0 créditos; guarda result.inspection y la devuelve guardada salvo ?force=1. */
   app.post('/v1/agents/inspect/:jobId', async (req, reply) => {
     const rec = requireLicense(req, reply);
     if (!rec) return;
@@ -133,6 +133,9 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     }
     if (job.status !== 'completed') return reply.code(409).send({ ok: false, error: 'El vídeo aún no está terminado.' });
     const result = (job.result && typeof job.result === 'object' ? job.result : {}) as Record<string, unknown>;
+    // Ya inspeccionado: se devuelve lo guardado (0 llamadas de visión) salvo ?force=1.
+    const force = String((req.query as { force?: string } | undefined)?.force ?? '') === '1';
+    if (!force && result.inspection && typeof result.inspection === 'object') return { ok: true, inspection: result.inspection, cached: true };
     const tlScenes = (result.timeline as { scenes?: Array<{ durationSec?: number; narration?: string; url?: string; mediaKind?: string }> } | undefined)?.scenes;
     if (!Array.isArray(tlScenes) || !tlScenes.length) return reply.code(409).send({ ok: false, error: 'Esta producción no tiene línea de tiempo para inspeccionar.' });
     const videoPath = deps.ctx.renderEngine.getLocalRenderedFile(job);

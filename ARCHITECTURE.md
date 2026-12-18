@@ -66,3 +66,44 @@ El cuerpo y la cabecera `x-vf-outcome` dicen qué pasó; el cliente no debe adiv
 | `503 persistence_unavailable` con `outcome: "indeterminate"` (la operación sí se ejecutó en memoria y PostgreSQL no llegó a confirmar) | `indeterminate` | **Puede** guardarse más tarde (el almacén reintenta) o perderse si el proceso se reinicia antes. Nunca se informa como guardada. | No darla por hecha: comprobar el estado. Reintentar solo si la operación es idempotente (p. ej. `PUT`/creación con `id` propio, o `Idempotency-Key`). |
 
 Un reintento a ciegas de una creación **sin `id` ni clave de idempotencia** puede duplicar el elemento si el primer intento acabó guardándose (probado: P3 en `persistence-503.test.ts`; deuda P-1). Con `id` propio o clave de idempotencia no hay duplicado ni pérdida (P2, P5). Se mantiene este comportamiento a propósito: la alternativa (revertir en memoria lo ya ejecutado) no es posible de forma segura para efectos externos y no se cambia sin una fase propia. `isDegraded()` se mantiene en `true` durante todo el intento de reintento (antes se abría un hueco en el que entraban escrituras nuevas).
+
+## Equipo de agentes IA de producción
+
+Tres agentes mejoran cada vídeo y caen a las reglas de siempre cuando no hay IA. Viven en `viral-factory-gateway/src/engines/agents/` como funciones puras con el cliente de IA inyectado (`AgentLlm`); `produce-local` nunca llama a un agente: recibe `character`, `sceneStyle` y `audioMix` ya decididos.
+
+| Agente | Qué decide | Presupuesto | Sin IA |
+|---|---|---|---|
+| Director | ruta de cada escena (IA / stock / propio), estilo de escena, subtítulos, personaje y su posición | 1 llamada (+1 de reparación) | reglas actuales |
+| Productor | voz, ambiente y mezcla de audio (`audioMix`: loudness, bajada de música) | 1 (+1) | mezcla por reglas |
+| Inspector | revisa el vídeo ya terminado (fotogramas, volumen, banderas de clips), puntúa y propone arreglos | ≤ 8 llamadas de visión, en lotes de ≤ 2 fotogramas | informe por reglas |
+
+- Proveedores: `VF_AGENT_PROVIDERS` (Cloudflare, Groq, OpenRouter). La visión usa Groq/OpenRouter.
+- Cada informe dice si actuó «IA» o «reglas». Si el cupo se agota a mitad (Director sí, Productor no), el vídeo sale con el plan del Director y la mezcla por reglas.
+- Personaje: se dibuja antes del filtro `ass` (debajo de los subtítulos), su caja nunca entra en la banda de subtítulos y no aparece en escenas < 3,2 s. Si su PNG falta o FFmpeg falla, se reintenta una vez sin personaje y el informe lo dice; el render nunca falla por esto.
+- Las rutas solo añaden campos; las respuestas y los 4xx existentes no cambian.
+
+### Rutas (todas con `Authorization: Bearer`, 0 créditos salvo producir)
+
+| Ruta | Uso |
+|---|---|
+| `POST /v1/agents/plan` | Director + Productor para el Modo IA (sugerencias, `sceneStyle`, `audioMix`) |
+| `POST /v1/agents/inspect/:jobId` | Inspector. Guarda `result.inspection` y la devuelve guardada salvo `?force=1` |
+| `POST /v1/director/retry` | Reintento dirigido (arregla solo las escenas señaladas; 409 «ya se corrigió» si se repite; límite persistido en `job.result`) |
+| `GET /v1/agents/system-check` | «Estado del equipo»: Guardián, caché 60 s (`?refresh=1` la salta) |
+| `GET /v1/agents/activity` y `/activity/stream` | Sala de control: actividad en vivo (SSE solo con cabecera `Authorization`, ping 15 s; el Studio usa `fetch` y vuelve al sondeo si falla) |
+| `GET /api/characters/:id/image` | Miniatura del personaje |
+
+### Variables (todas opcionales)
+
+| Variable | Defecto | Efecto |
+|---|---|---|
+| `VF_AGENTS` | `auto` | `off` = reglas actuales, ningún agente corre |
+| `VF_AGENT_PROVIDERS` | `cloudflare,groq,openrouter` | orden de proveedores de los agentes |
+| `VF_INSPECTOR_VISION` | `auto` | visión del Inspector |
+| `VF_INSPECTOR_MIN_SCORE` | `70` | nota mínima para aprobar |
+| `VF_INSPECTOR_MAX_RETRIES` | `1` | arreglos automáticos por vídeo |
+| `VF_INSPECTOR_TRANSCRIBE` | `off` | `on` transcribe el audio para comparar con el guion |
+
+### Qué pasa sin IA
+
+Sin cupo, sin proveedor de visión o con `VF_AGENTS=off`: el comportamiento es exactamente el anterior (reglas), `agentsRun` marca cada agente como `rules`, y el Inspector (si se llama) devuelve un informe por reglas (`usedAi: false`).
