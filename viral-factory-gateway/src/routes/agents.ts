@@ -17,6 +17,7 @@ import { inspectVideo, type MediaProbe } from '../engines/agents/inspector-agent
 import { createMediaProbe, extractAudioBase64 } from '../engines/agents/media-probe.js';
 import { assessClip as realAssessClip, type ClipQcReport } from '../engines/render/clip-qc.js';
 import { LOCAL_UPLOAD_DIR, resolveSafeFile } from '../engines/render/ffmpeg-local.js';
+import { collectSystemCheck, explainSystemCheck, gatewayRootDir, type SystemCheckItem } from '../engines/agents/system-inspector.js';
 import { getRadarV9PromptBlock } from './radar.js';
 import type { RouteDeps } from './types.js';
 
@@ -30,7 +31,11 @@ export interface InspectorRouteDeps {
   probe?: MediaProbe;
   assessClip?: (file: string, opts: { ffmpegBin?: string }) => Promise<ClipQcReport>;
   transcribe?: (videoPath: string) => Promise<string | undefined>;
+  /** Solo tests: reloj y carpeta del Gateway para GET /v1/agents/system-check. */
+  systemCheck?: { now?: () => number; gatewayDir?: string };
 }
+
+const SYSTEM_CHECK_TTL_MS = 60_000;
 
 /** POST /v1/agents/plan: el Director sugiere las escenas libres y el Productor la mezcla. 0 créditos; solo gasta cupo de IA. */
 export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspectorDeps: InspectorRouteDeps = {}): void {
@@ -178,5 +183,44 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     deps.ctx.jobStore.update(jobId, { result: { ...freshResult, inspection: report } });
     say({ licenseId, agent: 'inspector', stage: 'inspector', state: report.usedAi ? 'done' : 'rules', jobId, text: `Inspector (${report.usedAi ? 'IA' : 'reglas'}): ${report.score}/100, ${report.passed ? 'aprobado' : 'con problemas'}` });
     return { ok: true, inspection: report };
+  });
+
+  /** GET /v1/agents/system-check: «Estado del equipo». 0 créditos; respuesta en caché 60 s por licencia (?refresh=1 la salta). */
+  const checkCache = new Map<string, { at: number; body: { ok: true; items: SystemCheckItem[]; summary: string; source: 'ai' | 'rules'; checkedAt: string } }>();
+  app.get('/v1/agents/system-check', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const licenseId = rec.licenseId;
+    const now = inspectorDeps.systemCheck?.now ?? Date.now;
+    const refresh = String((req.query as { refresh?: unknown } | undefined)?.refresh ?? '') === '1';
+    const hit = checkCache.get(licenseId);
+    if (!refresh && hit && now() - hit.at < SYSTEM_CHECK_TTL_MS) return hit.body;
+
+    const say = (e: Parameters<typeof activityBus.emit>[0]) => { try { activityBus.emit(e); } catch { /* el bus nunca rompe la ruta */ } };
+    say({ licenseId, agent: 'guardian', state: 'working', text: 'Revisando el estado del equipo' });
+    try {
+      const llm = getAgentLlm(deps);
+      const auth = req.headers.authorization || '';
+      const items = await collectSystemCheck({
+        inject: async (url) => {
+          const res = await app.inject({ method: 'GET', url, headers: { authorization: auth } });
+          return res.statusCode === 200 ? res.json() : null;
+        },
+        llm,
+        gatewayDir: inspectorDeps.systemCheck?.gatewayDir ?? gatewayRootDir(),
+        ffmpegBin: deps.ctx.config.ffmpegBin,
+        radarHasReferences: () => getRadarV9PromptBlock(licenseId).trim().length > 0,
+        quotaLeft: () => [...activityBus.since(licenseId, 0)].reverse().find((e) => typeof e.quotaLeft === 'number')?.quotaLeft,
+      });
+      const { summary, source } = await explainSystemCheck(llm, items, licenseId);
+      const body = { ok: true as const, items, summary, source, checkedAt: new Date(now()).toISOString() };
+      checkCache.set(licenseId, { at: now(), body });
+      const bad = items.filter((i) => i.status !== 'ok').length;
+      say({ licenseId, agent: 'guardian', state: source === 'ai' ? 'done' : 'rules', text: `Guardián (${source === 'ai' ? 'IA' : 'reglas'}): ${items.length - bad} de ${items.length} funcionan` });
+      return body;
+    } catch (err) {
+      say({ licenseId, agent: 'guardian', state: 'error', text: 'Guardián: no se pudo revisar el equipo' });
+      return reply.code(500).send({ ok: false, error: err instanceof Error ? err.message : 'No se pudo revisar el equipo.' });
+    }
   });
 }
