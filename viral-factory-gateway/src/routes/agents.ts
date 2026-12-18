@@ -210,7 +210,6 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
         gatewayDir: inspectorDeps.systemCheck?.gatewayDir ?? gatewayRootDir(),
         ffmpegBin: deps.ctx.config.ffmpegBin,
         radarHasReferences: () => getRadarV9PromptBlock(licenseId).trim().length > 0,
-        quotaLeft: () => [...activityBus.since(licenseId, 0)].reverse().find((e) => typeof e.quotaLeft === 'number')?.quotaLeft,
       });
       const { summary, source } = await explainSystemCheck(llm, items, licenseId);
       const body = { ok: true as const, items, summary, source, checkedAt: new Date(now()).toISOString() };

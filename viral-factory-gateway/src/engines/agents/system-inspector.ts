@@ -22,8 +22,6 @@ export interface SystemCheckDeps {
   ffmpegBin: string;
   /** ¿La licencia tiene al menos una referencia ✓ del Radar? */
   radarHasReferences?: () => boolean;
-  /** Cupo de IA de texto que queda hoy (undefined = sin datos). */
-  quotaLeft?: () => number | undefined;
 }
 
 type Health = { id: string; status?: string; detail?: string; howTo?: string };
@@ -41,14 +39,14 @@ function binVersion(bin: string): Promise<boolean> {
 async function characterItem(gatewayDir: string): Promise<SystemCheckItem> {
   try {
     const mod = (await import(pathToFileURL(path.join(gatewayDir, 'contextual-overlay.mjs')).href)) as {
-      loadCharacterCatalog?: (dir: string) => { characters: Array<{ id?: string; file?: string }> };
+      loadCharacterCatalog?: (dir: string) => unknown;
     };
     if (typeof mod.loadCharacterCatalog !== 'function') throw new Error('sin loadCharacterCatalog');
-    const { characters } = mod.loadCharacterCatalog(gatewayDir);
+    const { dir: charDir, characters } = mod.loadCharacterCatalog(gatewayDir) as { dir: string; characters: Array<{ id?: string; file?: string }> };
     if (!characters.length) return { id: 'characters', status: 'warn', detail: 'No hay personajes disponibles en el catálogo.', fix: 'Añade un personaje PNG desde «Personaje» en el modo fácil.' };
     const byFile = new Map<string, string[]>();
     for (const c of characters) {
-      const f = String(c.file ?? '');
+      const f = path.resolve(charDir, String(c.file ?? ''));
       byFile.set(f, [...(byFile.get(f) ?? []), String(c.id ?? '?')]);
     }
     const dups = [...byFile.entries()].filter(([, ids]) => ids.length > 1);
@@ -106,7 +104,7 @@ export async function collectSystemCheck(deps: SystemCheckDeps): Promise<SystemC
     : { id: 'radar', status: 'warn', detail: 'El Radar no tiene referencias ✓ para esta licencia.', fix: 'En el Radar, guarda clips en la biblioteca y márcalos con ✓ para que el Director los use como fórmula.' });
 
   let left: number | undefined;
-  try { left = deps.quotaLeft?.(); } catch { left = undefined; }
+  try { left = deps.llm.quota?.(); } catch { left = undefined; }
   if (typeof left === 'number') {
     add(left <= 0
       ? { id: 'quota', status: 'fail', detail: 'El cupo diario de IA de texto está agotado.', fix: 'Espera al reinicio diario o sube CLOUDFLARE_AI_DAILY_TEXTS; mientras tanto los agentes usan reglas.' }
@@ -114,17 +112,28 @@ export async function collectSystemCheck(deps: SystemCheckDeps): Promise<SystemC
         ? { id: 'quota', status: 'warn', detail: `Quedan ${left} llamadas de IA de texto hoy.`, fix: 'Reserva el cupo para los vídeos importantes.' }
         : { id: 'quota', status: 'ok', detail: `Quedan ${left} llamadas de IA de texto hoy.` });
   } else {
-    add(llm.available()
-      ? { id: 'quota', status: 'ok', detail: 'Sin consumo reciente registrado: el cupo diario está intacto.' }
-      : { id: 'quota', status: 'warn', detail: 'Sin IA de texto no hay cupo que medir.', fix: 'Conecta la IA de texto para tener cupo.' });
+    add({ id: 'quota', status: 'warn', detail: 'Sin datos de cupo todav\u00eda.', fix: 'Conecta la IA de texto de Cloudflare para poder medir el cupo diario.' });
   }
   return items;
 }
 
+const LABELS: Record<SystemCheckItem['id'], string> = {
+  ffmpeg: 'Montaje (FFmpeg)', ffprobe: 'Medición (FFprobe)', voices: 'Voces', stock: 'Vídeos de archivo',
+  ai_text: 'IA de texto', ai_vision: 'IA con visión', ai_image: 'Imágenes IA', ai_video: 'Vídeo IA',
+  characters: 'Personajes', radar: 'Radar', quota: 'Cupo de IA',
+};
+
 function rulesSummary(items: SystemCheckItem[]): string {
   const okN = items.filter((i) => i.status === 'ok').length;
-  const fixes = items.filter((i) => i.status !== 'ok' && i.fix).map((i) => `${i.id}: ${i.fix}`);
-  return redactSecrets(`${okN} de ${items.length} funcionan.${fixes.length ? ` Para mejorar: ${fixes.join(' · ')}` : ''}`).slice(0, 600);
+  let out = `${okN} de ${items.length} funcionan.`;
+  let first = true;
+  for (const i of items.filter((x) => x.status !== 'ok' && x.fix)) {
+    const piece = redactSecrets(`${LABELS[i.id] ?? i.id}: ${i.fix}`);
+    const next = `${out}${first ? ' Para mejorar: ' : ' · '}${piece}`;
+    if (next.length > 600) break; // por arreglos completos, nunca a mitad de frase
+    out = next; first = false;
+  }
+  return out;
 }
 
 export async function explainSystemCheck(llm: AgentLlm, items: SystemCheckItem[], licenseId = 'system'): Promise<{ summary: string; source: 'ai' | 'rules' }> {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { RefreshCw, X } from 'lucide-react';
 import { getSystemCheck, type SystemCheckView } from '../studio/enginesClient.ts';
 import { loadGatewayConfig } from '../studio/gatewayClient.ts';
@@ -38,8 +39,14 @@ export function TeamStatusPanel({ onClose }: Props) {
     }
   }, []);
   useEffect(() => { void load(false); }, [load]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
-  return (
+  // Portal al body: el header tiene backdrop-filter y recortaría un `fixed` a sus 56 px.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-16" role="dialog" aria-modal="true" aria-label="Estado del equipo" onClick={onClose}>
       <div className="w-[min(560px,92vw)] max-h-[80vh] overflow-auto rounded-xl border border-white/15 bg-vf-panel p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-2 mb-3">
@@ -79,6 +86,7 @@ export function TeamStatusPanel({ onClose }: Props) {
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

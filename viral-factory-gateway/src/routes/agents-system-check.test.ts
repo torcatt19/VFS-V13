@@ -19,13 +19,13 @@ async function setup(opts: { authed?: boolean } = {}) {
   setAgentLlmForTests(llm);
   const deps = {
     ctx: { config: { ffmpegBin: 'ffmpeg-no-existe-xyz', cloudflareAi: {} }, aiEngine: {} },
-    requireLicense: (_r: unknown, reply: { code: (n: number) => { send: (b: unknown) => void } }) => { if (opts.authed === false) { reply.code(401).send({ ok: false, error: 'Licencia requerida' }); return null; } return { licenseId: 'LSC' }; },
+    requireLicense: (_r: unknown, reply: { code: (n: number) => { send: (b: unknown) => void } }) => { if (opts.authed === false) { reply.code(401).send({ ok: false, error: 'Licencia requerida' }); return null; } return { licenseId: String((_r as { headers: Record<string, string> }).headers.authorization).replace('Bearer ', '') }; },
   } as unknown as RouteDeps;
   let t = 1_000_000;
   const app = Fastify();
   registerAgentRoutes(app, deps, { systemCheck: { now: () => t } });
   await app.ready();
-  const get = async (q = '') => { const r = await app.inject({ method: 'GET', url: `/v1/agents/system-check${q}`, headers: { authorization: 'Bearer t' } }); return { status: r.statusCode, json: r.json() as Record<string, any> }; };
+  const get = async (q = '', lic = 'LSC') => { const r = await app.inject({ method: 'GET', url: `/v1/agents/system-check${q}`, headers: { authorization: `Bearer ${lic}` } }); return { status: r.statusCode, json: r.json() as Record<string, any> }; };
   return { get, calls, advance: (ms: number) => { t += ms; } };
 }
 
@@ -59,4 +59,13 @@ test('cache 60 s por licencia; refresh=1 y expiracion lo saltan', async () => {
   assert.equal(calls.n, 2);
   advance(2_000); await get();
   assert.equal(calls.n, 3);
+});
+
+test('la cache de la licencia A no se sirve a la licencia B', async () => {
+  const { get, calls } = await setup();
+  await get('', 'LA');
+  await get('', 'LB');
+  assert.equal(calls.n, 2);
+  await get('', 'LA'); await get('', 'LB');
+  assert.equal(calls.n, 2);
 });

@@ -84,3 +84,25 @@ test('explainSystemCheck con IA valida y recorta a 600; si falla -> rules', asyn
   const long = await explainSystemCheck(withAi({ summary: 'x'.repeat(900) }), items);
   assert.ok(long.summary.length <= 600);
 });
+
+test('cupo en vivo: llm.quota() manda; sin dato -> warn "sin datos de cupo"', async () => {
+  const gatewayDir = gwDirWith([]);
+  const mk = (q: number | undefined): AgentLlm => ({ ...noAi, available: () => true, quota: () => q });
+  const run = (llm: AgentLlm) => collectSystemCheck({ inject, llm, gatewayDir, ffmpegBin: 'x-no' }).then((i) => byId(i, 'quota'));
+  assert.equal((await run(mk(20))).status, 'ok');
+  assert.equal((await run(mk(3))).status, 'warn');
+  assert.equal((await run(mk(0))).status, 'fail');
+  const none = await run(mk(undefined));
+  assert.equal(none.status, 'warn');
+  assert.match(none.detail, /sin datos de cupo/i);
+});
+
+test('resumen por reglas: etiquetas en espanol y tope por arreglos completos', async () => {
+  const r = await explainSystemCheck(noAi, [{ id: 'ai_text', status: 'warn', detail: 'd', fix: 'Pon la clave' }]);
+  assert.match(r.summary, /IA de texto: Pon la clave/);
+  assert.ok(!r.summary.includes('ai_text'));
+  const many: SystemCheckItem[] = (['ffmpeg', 'ffprobe', 'voices', 'stock', 'ai_text', 'ai_vision'] as const).map((id) => ({ id, status: 'warn' as const, detail: 'd', fix: 'F'.repeat(150) + ' fin.' }));
+  const big = await explainSystemCheck(noAi, many);
+  assert.ok(big.summary.length <= 600);
+  assert.ok(big.summary.endsWith('fin.'));
+});

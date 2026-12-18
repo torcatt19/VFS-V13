@@ -83,6 +83,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
   return {
     available,
     vision,
+    quota: () => { try { return deps.textGen?.remaining(); } catch { return undefined; } },
     async json<T>(p: {
       system: string; user: string; validate: (raw: unknown) => T | null;
       images?: LabeledImageInput[]; timeoutMs?: number;

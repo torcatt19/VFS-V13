@@ -151,3 +151,9 @@ test('deadline agotado por A: B no se llama', async () => {
   assert.equal(await llm.json({ system: 's', user: 'u', validate, timeoutMs: 100 }), null);
   assert.equal(router.calls.length, 0);
 });
+
+test('quota() devuelve el cupo del generador de texto y undefined sin el', () => {
+  const withTg = createAgentLlm({ textGen: { remaining: () => 7 } as never, env: {} as NodeJS.ProcessEnv });
+  assert.equal(withTg.quota?.(), 7);
+  assert.equal(createAgentLlm({ env: {} as NodeJS.ProcessEnv }).quota?.(), undefined);
+});

@@ -36,6 +36,8 @@ export interface AgentLlm {
   }): Promise<{ data: T; meta: AgentCallMeta } | null>;
   available(): boolean;
   vision(): boolean;
+  /** Cupo de IA de texto que queda hoy (undefined = sin generador de texto o sin datos). */
+  quota?(): number | undefined;
 }
 
 /** Ajuste de estilo por escena decidido por los agentes (Director/Productor). */
