@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { VOICE_IDS, type PurposeId } from '../engines/render/director.js';
+import { sanitizeNarrationText } from '../engines/render/narration-sanitize.js';
 import { planLocalProduction, type LocalMood } from '../engines/render/local-production.js';
 import type { LadderCapabilities, SceneMediaSpec } from '../engines/render/scene-media.js';
 import { agentsEnabled } from '../engines/agents/agent-llm.js';
@@ -14,17 +15,6 @@ import { getRadarV9PromptBlock } from './radar.js';
 import type { RouteDeps } from './types.js';
 
 const MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
-
-/** Misma limpieza del guion que usa /v1/render/produce-local/plan. */
-function cleanNarration(raw: unknown): string {
-  let s = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  s = s.replace(/\b(?:enfoque|escena\s*\d+|paso\s*\d+)\s*[:\-]?\s*/gi, ' ');
-  s = s.replace(/\b(?:ai_video|ai_image|stickman|2\.5d|9:16|16:9|super[-_\s]?api|openverse|ffmpeg)\b/gi, ' ');
-  s = s.replace(/\b\d+\s*(?:-|a)\s*\d+\s*s\b/gi, ' ');
-  s = s.replace(/\s+([.,;:!?])/g, '$1');
-  return s.replace(/\s+/g, ' ').trim();
-}
 
 const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 const isOpen = (m: unknown): boolean => m === null || m === undefined || (typeof m === 'object' && (m as { kind?: unknown }).kind === 'auto');
@@ -51,7 +41,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps): void
     let sceneTexts: string[];
     try {
       const visualMood = typeof b.visualMood === 'string' ? (b.visualMood as LocalMood | 'auto') : undefined;
-      sceneTexts = planLocalProduction(cleanNarration(b.script), { mood: visualMood }).scenes.map((s) => s.text);
+      sceneTexts = planLocalProduction(sanitizeNarrationText(b.script), { mood: visualMood }).scenes.map((s) => s.text);
     } catch (err) {
       return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Guion inválido.' });
     }

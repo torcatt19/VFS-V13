@@ -398,7 +398,7 @@ export function parseScriptPrefs(raw: string | null | undefined): ScriptPrefs {
 
 export interface ProduceLocalState {
   script: string; aspect: CreateAspect; subStyle: ScriptSubtitleStyle; mood: ScriptMood; withVoice: boolean; withMusic: boolean;
-  cta: string; handle: string; sceneMedia: SceneMediaItem[] | undefined; character: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' } | undefined;
+  cta: string; handle: string; /** La persona eligió los subtítulos a propósito (aunque sea el de por defecto): el Productor no los cambia. */ subLocked?: boolean; sceneMedia: SceneMediaItem[] | undefined; character: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' } | undefined;
 }
 export interface ProduceAgents { sceneStyle: AgentSceneStyle[]; mix: AgentsMix }
 
@@ -427,7 +427,7 @@ export function buildProduceLocalBody(s: ProduceLocalState, agents?: ProduceAgen
   body.sceneStyle = agents.sceneStyle.map((st, i) => ({ ...st, ...(mix.sfxByScene[i] ? { sfx: mix.sfxByScene[i] } : {}) }));
   body.audioMix = { ...mix.audioMix };
   // Fijado por la persona: subtítulos distintos del defecto, música/voz apagadas.
-  if (s.subStyle === DEFAULT_SCRIPT_PREFS.subStyle && mix.subtitleStyle && BODY_SUBTITLES.includes(mix.subtitleStyle)) body.subtitleStyle = mix.subtitleStyle as ProduceLocalBody['subtitleStyle'];
+  if (!s.subLocked && mix.subtitleStyle && BODY_SUBTITLES.includes(mix.subtitleStyle)) body.subtitleStyle = mix.subtitleStyle as ProduceLocalBody['subtitleStyle'];
   if (s.withVoice && mix.voiceId) {
     body.voiceId = mix.voiceId;
     if (mix.voiceProvider && BODY_PROVIDERS.includes(mix.voiceProvider)) body.voiceProvider = mix.voiceProvider as ProduceLocalBody['voiceProvider'];
@@ -461,3 +461,15 @@ export function stillSuggested(current: SceneEdit[], applied: SceneEdit[], sugge
   return suggested.map((s, i) => s && !isUntouched(applied[i]) && sameEdit(current[i], applied[i]));
 }
 
+/** Vacía las escenas que aún están como las dejó el Director (para apagar los agentes o pedir un plan nuevo). */
+export function revertSuggestions(edits: SceneEdit[], applied: SceneEdit[], filled: boolean[]): SceneEdit[] {
+  const keep = stillSuggested(edits, applied, filled);
+  return edits.map((e, i) => (keep[i] ? emptyEdit() : e));
+}
+
+/** Aplica un plan del Director a las ediciones ACTUALES (lo que la persona cambió mientras esperaba no se pisa). */
+export function mergeAgentPlan(current: SceneEdit[], prev: { applied: SceneEdit[]; filled: boolean[] } | null, media: AgentsPlanResponse['sceneMedia'], suggested: boolean[]): { edits: SceneEdit[]; applied: SceneEdit[]; filled: boolean[] } {
+  const base = prev ? revertSuggestions(current, prev.applied, prev.filled) : current;
+  const applied = applyAgentSuggestions(base, media, suggested);
+  return { edits: applied, applied, filled: suggested.map((sg, i) => sg && applied[i] !== base[i]) };
+}

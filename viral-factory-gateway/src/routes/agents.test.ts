@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { registerAgentRoutes } from './agents.js';
 import { VOICE_IDS } from '../engines/render/director.js';
+import { sanitizeNarrationText } from '../engines/render/narration-sanitize.js';
 import { planLocalProduction } from '../engines/render/local-production.js';
 import { setAgentLlmForTests } from '../engines/agents/agent-runtime.js';
 import type { AgentLlm } from '../engines/agents/types.js';
@@ -100,4 +101,33 @@ test('lo fijado por la persona manda en la mezcla', async () => {
 test('guion vacío da 400', async () => {
   const { post } = await setup();
   assert.equal((await post({ script: '' })).status, 400);
+});
+
+test('misma cantidad de escenas que produce-local con acotaciones y marcas en el guion', async () => {
+  const dirty = 'Escena 1: Nadie te cuenta esto sobre el ahorro (ai_video 3-5 s). Paso 2: gasta menos de lo que ganas, siempre. Enfoque: invierte cada mes sin falta en 9:16. Revisa tus gastos hormiga cada semana con ffmpeg ahora.';
+  const expected = planLocalProduction(sanitizeNarrationText(dirty)).scenes.length;
+  setAgentLlmForTests(fakeLlm({ director: { scenes: Array.from({ length: expected }, () => ({ route: 'stock', visualPrompt: 'v', stockQuery: 'q', motion: 'static', transition: 'cut', characterBeat: 'none', why: 'w' })), style: 's', hookTreatment: 'h', pacing: 'fast' }, producer: null }));
+  const { post } = await setup();
+  const { json } = await post({ script: dirty });
+  assert.equal(json.sceneMedia.length, expected);
+  assert.equal(json.sceneStyle.length, expected);
+});
+
+test('el Director devuelve otro número de escenas: se trata como reglas', async () => {
+  const bad = dirRaw();
+  const llm: AgentLlm = {
+    available: () => true, vision: () => false,
+    async json<T>(p: { validate: (r: unknown) => T | null; trace?: { agent: string } }) {
+      if (p.trace?.agent === 'producer') return null;
+      // validate() normaliza el nº de escenas; simulamos un plan con longitud distinta tras validar.
+      const data = p.validate(bad) as unknown as { scenes: unknown[] };
+      return { data: { ...data, scenes: data.scenes.slice(0, Math.max(1, N - 1)) } as unknown as T, meta };
+    },
+  };
+  setAgentLlmForTests(llm);
+  const { post } = await setup();
+  const { json } = await post({ script: SCRIPT, sceneMedia: [null, null] });
+  assert.equal(json.agentsRun.director, 'rules');
+  assert.ok(json.suggested.every((s: boolean) => !s));
+  assert.equal(json.sceneMedia.length, N);
 });

@@ -52,7 +52,7 @@ export function saveSharedCreatePrefs(p: SharedCreatePrefs, storage: StorageLike
 }
 
 /** ¿Guardó la persona esta preferencia a propósito? Solo entonces el modo fácil la manda (si no, el Director decide como siempre). */
-export function hasSavedPref(key: 'withMusic' | 'withVoice', storage: StorageLike | undefined = defaultStorage()): boolean {
+export function hasSavedPref(key: 'withMusic' | 'withVoice' | 'subStyle', storage: StorageLike | undefined = defaultStorage()): boolean {
   try {
     const raw = storage?.getItem(SHARED_PREFS_KEY);
     const o = raw ? JSON.parse(raw) : null;

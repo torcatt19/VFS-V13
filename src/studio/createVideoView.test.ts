@@ -226,9 +226,11 @@ test('buildProduceLocalBody con plan de agentes añade sceneStyle, audioMix y lo
   assert.equal(b.voiceId, 'v1');
   assert.equal(b.musicMood, 'cinematic');
   assert.equal(b.musicVolume, 0.2);
-  assert.equal(b.subtitleStyle, 'gaming', 'el estilo por defecto no está fijado por la persona');
+  assert.equal(b.subtitleStyle, 'gaming', 'sin fijar, el Productor elige los subtítulos');
+  const pinned = buildProduceLocalBody({ ...base, subLocked: true }, agents) as unknown as Record<string, unknown>;
+  assert.equal(pinned.subtitleStyle, 'hormozi', 'un «hormozi» guardado a propósito gana al Productor');
   assert.equal(b.visualMood, 'auto', 'el Productor nunca toca visualMood');
-  const locked = buildProduceLocalBody({ ...base, subStyle: 'cinema', withMusic: false, withVoice: false }, agents) as unknown as Record<string, unknown>;
+  const locked = buildProduceLocalBody({ ...base, subStyle: 'cinema', subLocked: true, withMusic: false, withVoice: false }, agents) as unknown as Record<string, unknown>;
   assert.equal(locked.subtitleStyle, 'cinema');
   assert.equal(locked.music, 'none');
   assert.equal(locked.musicMood, undefined);
@@ -249,4 +251,27 @@ test('sugerencias del Director: solo rellenan escenas sin tocar y se marcan mien
   assert.deepEqual(stillSuggested(out, out, filled), [true, false, false]);
   const edited = [{ source: 'ai' as const, prompt: 'otro' }, out[1], out[2]];
   assert.deepEqual(stillSuggested(edited, out, filled), [false, false, false]);
+});
+
+test('mergeAgentPlan: una edición hecha durante la espera sobrevive', async () => {
+  const { mergeAgentPlan } = await import('./createVideoView.ts');
+  const current = [{ source: 'stock' as const, query: 'mía' }, emptyEdit(), emptyEdit()];
+  const media = [{ kind: 'ai' as const, prompt: 'a' }, { kind: 'stock' as const, query: 'b' }, { kind: 'auto' as const }];
+  const r = mergeAgentPlan(current, null, media, [true, true, false]);
+  assert.equal(r.edits[0], current[0]);
+  assert.deepEqual(r.edits[1], { source: 'stock', query: 'b' });
+  assert.deepEqual(r.filled, [false, true, false]);
+  assert.deepEqual(r.applied, r.edits);
+});
+
+test('revertSuggestions: al apagar los agentes se vacían solo las escenas aún sugeridas y el cuerpo vuelve al de siempre', async () => {
+  const { mergeAgentPlan, revertSuggestions, buildProduceLocalBody } = await import('./createVideoView.ts');
+  const start = [emptyEdit(), { source: 'stock' as const, query: 'x' }, emptyEdit()];
+  const r = mergeAgentPlan(start, null, [{ kind: 'ai', prompt: 'p' }, { kind: 'stock', query: 'x' }, { kind: 'ai_image', prompt: 'q' }], [true, false, true]);
+  const edited = [r.edits[0], r.edits[1], { source: 'ai_image' as const, prompt: 'cambiada' }];
+  const back = revertSuggestions(edited, r.applied, r.filled);
+  assert.deepEqual(back, [emptyEdit(), start[1], edited[2]]);
+  const st = { script: 'Hola mundo. Otra frase.', aspect: '9:16' as const, subStyle: 'hormozi' as const, mood: 'auto' as const, withVoice: false, withMusic: true, cta: '', handle: '', character: undefined };
+  const today = buildProduceLocalBody({ ...st, sceneMedia: buildSceneMedia(start) });
+  assert.deepEqual(buildProduceLocalBody({ ...st, sceneMedia: buildSceneMedia([back[0], back[1], emptyEdit()]) }), today);
 });
