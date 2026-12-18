@@ -172,7 +172,10 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
       say({ licenseId, agent: 'inspector', stage: 'inspector', state: 'error', jobId, text: 'Inspector: no se pudo revisar el vídeo' });
       return reply.code(500).send({ ok: false, error: err instanceof Error ? err.message : 'No se pudo inspeccionar el vídeo.' });
     }
-    deps.ctx.jobStore.update(jobId, { result: { ...result, inspection: report } });
+    // Relee el job: otros escritores (reintento dirigido) pueden haber cambiado result durante la inspección.
+    const fresh = deps.ctx.jobStore.get(jobId);
+    const freshResult = (fresh?.result && typeof fresh.result === 'object' ? fresh.result : result) as Record<string, unknown>;
+    deps.ctx.jobStore.update(jobId, { result: { ...freshResult, inspection: report } });
     say({ licenseId, agent: 'inspector', stage: 'inspector', state: report.usedAi ? 'done' : 'rules', jobId, text: `Inspector (${report.usedAi ? 'IA' : 'reglas'}): ${report.score}/100, ${report.passed ? 'aprobado' : 'con problemas'}` });
     return { ok: true, inspection: report };
   });

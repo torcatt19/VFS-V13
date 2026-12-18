@@ -16,15 +16,18 @@ function fakeProbe(over: Partial<MediaProbe> = {}): MediaProbe & { frames: numbe
     ...over,
   };
 }
-function fakeLlm(raw: unknown | null, vision = true): AgentLlm & { calls: number; images: number } {
+/** Responde por lote: filtra los frames de `raw` a las escenas recibidas y eco de framesSeen (o el que diga seen()). */
+function fakeLlm(raw: { frames: Array<{ scene: number; [k: string]: unknown }> } | null, vision = true, seen?: (call: number, n: number) => number): AgentLlm & { calls: number; images: number; perCall: number[] } {
   const llm = {
-    calls: 0, images: 0,
+    calls: 0, images: 0, perCall: [] as number[],
     available: () => true,
     vision: () => vision,
-    async json<T>(p: { validate: (r: unknown) => T | null; images?: unknown[] }) {
-      llm.calls++; llm.images = p.images?.length ?? 0;
+    async json<T>(p: { validate: (r: unknown) => T | null; images?: Array<{ label: string }> }) {
+      llm.calls++; llm.images = p.images?.length ?? 0; llm.perCall.push(llm.images);
       if (raw === null) return null;
-      const data = p.validate(raw);
+      const labels = (p.images ?? []).map((i) => Number(i.label.replace('escena ', '')));
+      const n = labels.length;
+      const data = p.validate({ framesSeen: seen ? seen(llm.calls, n) : n, frames: raw.frames.filter((f) => labels.includes(f.scene)) });
       return data === null ? null : { data, meta };
     },
   };
@@ -86,7 +89,7 @@ test('VF_INSPECTOR_VISION=off -> usedAi false, puntuación técnica y sin llamar
 });
 
 test('sin visión disponible -> usedAi false', async () => {
-  const r = await inspectVideo(fakeLlm({}, false), baseInput(), fakeProbe());
+  const r = await inspectVideo(fakeLlm({ frames: [] }, false), baseInput(), fakeProbe());
   assert.equal(r.usedAi, false);
   assert.equal(r.score, 100);
 });
@@ -100,8 +103,8 @@ test('visión: un problema high aparece con su fix; score = media 50/50', async 
   const probe = fakeProbe();
   const r = await inspectVideo(llm, baseInput({ clipFlags: [[], ['static'], []] }), probe);
   assert.equal(r.usedAi, true);
-  assert.equal(llm.calls, 1);
-  assert.equal(llm.images, 3);
+  assert.equal(llm.calls, 2);
+  assert.deepEqual(llm.perCall, [2, 1]);
   assert.equal(r.evidence.framesChecked, 3);
   assert.equal(r.evidence.lufs, -16);
   assert.equal(r.evidence.durationSec, 9);
@@ -111,7 +114,7 @@ test('visión: un problema high aparece con su fix; score = media 50/50', async 
   const issue = r.issues.find((i) => i.kind === 'unreadable_text');
   assert.deepEqual(issue && [issue.scene, issue.severity, issue.fix], [1, 'high', 'new_prompt']);
   assert.ok(!r.issues.some((i) => String(i.kind) === 'inventado'));
-  assert.equal(r.meta?.length, 1);
+  assert.equal(r.meta?.length, 2);
 });
 
 test('VF_INSPECTOR_MIN_SCORE sube el umbral', async () => {
@@ -121,7 +124,7 @@ test('VF_INSPECTOR_MIN_SCORE sube el umbral', async () => {
 });
 
 test('vídeo de 1 escena: un solo fotograma', async () => {
-  const llm = fakeLlm({ frames: [{ scene: 0, score: 60, issues: [] }] });
+  const llm = fakeLlm({ frames: [{ scene: 0, score: 60, issues: [] }] } as never);
   const probe = fakeProbe();
   const r = await inspectVideo(llm, baseInput({ scenes: [scenes3[0]] }), probe);
   assert.equal(probe.frames.length, 1);
@@ -151,4 +154,36 @@ test('transcripción on: <70% de palabras -> issue duration/none; completa -> si
   const full = 'Nadie te cuenta esto. Gasta menos de lo que ganas. Sigue para más trucos';
   const ok = await inspectVideo(fakeLlm(null), baseInput({ env: on, transcribe: async () => full }), fakeProbe());
   assert.ok(!ok.issues.some((i) => /guion completo/.test(i.detail)));
+});
+
+const eight = Array.from({ length: 8 }, (_, i) => ({ text: `escena ${i}`, durationSec: 3 }));
+const okFrames = Array.from({ length: 8 }, (_, i) => ({ scene: i, score: 80, issues: [] as unknown[] }));
+
+test('8 escenas -> 4 llamadas con 2 imágenes como máximo', async () => {
+  const llm = fakeLlm({ frames: okFrames });
+  const r = await inspectVideo(llm, baseInput({ scenes: eight }), fakeProbe());
+  assert.equal(llm.calls, 4);
+  assert.ok(llm.perCall.every((n) => n <= 2));
+  assert.equal(r.evidence.framesChecked, 8);
+  assert.equal(r.meta?.length, 4);
+  assert.equal(r.usedAi, true);
+});
+
+test('un lote con framesSeen incorrecto se descarta: framesChecked baja en 2 y se anota', async () => {
+  const llm = fakeLlm({ frames: okFrames }, true, (call, n) => (call === 2 ? 0 : n));
+  const r = await inspectVideo(llm, baseInput({ scenes: eight }), fakeProbe());
+  assert.equal(r.evidence.framesChecked, 6);
+  assert.equal(r.usedAi, true);
+  assert.equal(r.meta?.length, 3);
+  assert.ok(r.evidence.notes?.some((n) => /descartado/.test(n)));
+});
+
+test('todos los lotes fallan -> usedAi false y nota técnica', async () => {
+  const llm = fakeLlm({ frames: okFrames }, true, () => 0);
+  const r = await inspectVideo(llm, baseInput({ scenes: eight, clipFlags: [['mostly_black'], [], [], [], [], [], [], []] }), fakeProbe({ async duration() { return 24; } }));
+  assert.equal(llm.calls, 4);
+  assert.equal(r.usedAi, false);
+  assert.equal(r.evidence.framesChecked, 0);
+  assert.equal(r.score, 75);
+  assert.equal(r.meta, undefined);
 });

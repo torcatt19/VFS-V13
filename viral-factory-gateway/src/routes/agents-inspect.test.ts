@@ -11,8 +11,8 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 const llm: AgentLlm = {
   available: () => true,
   vision: () => true,
-  async json<T>(p: { validate: (r: unknown) => T | null }) {
-    const data = p.validate({ frames: [{ scene: 0, score: 80, issues: [{ kind: 'artifact', severity: 'high', fix: 'bump_variant', detail: 'deformado' }] }, { scene: 1, score: 80, issues: [] }] });
+  async json<T>(p: { validate: (r: unknown) => T | null; images?: unknown[] }) {
+    const data = p.validate({ framesSeen: (p as { images?: unknown[] }).images?.length ?? 0, frames: [{ scene: 0, score: 80, issues: [{ kind: 'artifact', severity: 'high', fix: 'bump_variant', detail: 'deformado' }] }, { scene: 1, score: 80, issues: [] }] });
     return data === null ? null : { data, meta };
   },
 };
@@ -109,3 +109,20 @@ test('VF_INSPECTOR_TRANSCRIBE=on llama al transcriptor', async () => {
   assert.equal(status, 200);
   assert.equal(transcribeCalls.length, 1);
 });
+
+test('un campo que cambia durante la inspección sobrevive al guardado', async () => {
+  const slow: AgentLlm = { ...llm, async json<T>(p: { validate: (r: unknown) => T | null; images?: unknown[] }) {
+    const j = store!.get('J1'); store!.set('J1', { ...j, result: { ...j.result, retry: { done: true } } });
+    return llm.json(p as never) as never;
+  } };
+  setAgentLlmForTests(slow);
+  const { post, store: st } = await setup(makeJob());
+  store = st;
+  const { status } = await post('J1');
+  assert.equal(status, 200);
+  const saved = st.get('J1').result;
+  assert.deepEqual(saved.retry, { done: true });
+  assert.ok(saved.inspection);
+  assert.equal(saved.fileName, 'a.mp4');
+});
+let store: Map<string, any> | undefined;

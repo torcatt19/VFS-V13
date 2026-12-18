@@ -28,6 +28,7 @@ const KINDS: InspectionKind[] = ['unreadable_text', 'off_topic', 'character_bloc
 const SEVERITIES: InspectionSeverity[] = ['low', 'medium', 'high'];
 const FIXES: InspectionFix[] = ['change_route', 'new_prompt', 'bump_variant', 'move_character', 'none'];
 const MAX_FRAMES = 8;
+const BATCH = 2;
 
 /** El medio de cada escena. Con más de `max` escenas: la primera, la última y el resto repartido por igual. */
 export function pickKeyframeTimes(scenes: Array<{ durationSec: number }>, max = MAX_FRAMES): Array<{ scene: number; t: number }> {
@@ -85,6 +86,8 @@ interface VisionFrame { scene: number; score: number; issues: InspectionIssue[] 
 
 function buildVisionValidator(allowed: Set<number>): (raw: unknown) => VisionFrame[] | null {
   return (raw) => {
+    // El router recorta imágenes o reintenta sin ellas: sin eco correcto de framesSeen el lote se descarta.
+    if (Number((raw as { framesSeen?: unknown })?.framesSeen) !== allowed.size) return null;
     const frames = (raw as { frames?: unknown })?.frames;
     if (!Array.isArray(frames)) return null;
     const out: VisionFrame[] = [];
@@ -139,7 +142,7 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
     }
   }
 
-  // Visión: un solo envío con todos los fotogramas (≤ 8) = 1 llamada.
+  // Visión: lotes de 2 fotogramas (límite de imágenes del router), cada lote validado con el eco framesSeen.
   let usedAi = false;
   let visionMean: number | undefined;
   const meta: AgentCallMeta[] = [];
@@ -154,27 +157,29 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
         images.push({ label: `escena ${p.scene}`, base64: jpg.toString('base64'), mimeType: 'image/jpeg' });
       } catch { /* fotograma ilegible: se omite */ }
     }
-    const framed = images.map((im) => Number(im.label.replace('escena ', '')));
-    evidence.framesChecked = images.length;
-    if (images.length) {
-      const list = framed.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
-      const system = 'Eres el Inspector de calidad de un vídeo corto vertical. Recibes un fotograma por escena y juzgas solo lo que ves. '
-        + 'Responde SOLO JSON: {"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
-        + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
-        + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
-      const user = `Hay ${images.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;
+    const system = 'Eres el Inspector de calidad de un vídeo corto vertical. Recibes un fotograma por escena y juzgas solo lo que ves. '
+      + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
+      + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
+      + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
+    const scores: number[] = [];
+    // El router acepta pocas imágenes por llamada (groq 2): lotes de 2, una llamada por lote (≤ 4 llamadas, 30 s cada una).
+    for (let k = 0; k < images.length; k += BATCH) {
+      const batch = images.slice(k, k + BATCH);
+      const sceneNums = batch.map((im) => Number(im.label.replace('escena ', '')));
+      const list = sceneNums.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
+      const user = `Hay ${batch.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;
       let res: Awaited<ReturnType<AgentLlm['json']>> | null = null;
       try {
-        res = await llm.json<VisionFrame[]>({ system, user, images, validate: buildVisionValidator(new Set(framed)), timeoutMs: 30000, trace: input.trace });
+        res = await llm.json<VisionFrame[]>({ system, user, images: batch, validate: buildVisionValidator(new Set(sceneNums)), timeoutMs: 30000, trace: input.trace });
       } catch { res = null; }
-      if (res) {
-        const frames = res.data as VisionFrame[];
-        usedAi = true;
-        meta.push(res.meta);
-        visionMean = frames.reduce((a, f) => a + f.score, 0) / frames.length;
-        for (const f of frames) issues.push(...f.issues);
-      }
+      if (!res) { (evidence.notes ??= []).push(`visión: lote de escenas ${sceneNums.join(', ')} descartado (sin respuesta válida)`); continue; }
+      const frames = res.data as VisionFrame[];
+      usedAi = true;
+      meta.push(res.meta);
+      evidence.framesChecked += frames.length;
+      for (const f of frames) { scores.push(f.score); issues.push(...f.issues); }
     }
+    if (scores.length) visionMean = scores.reduce((x, y) => x + y, 0) / scores.length;
   }
 
   const score = visionMean !== undefined ? Math.round(0.5 * tech.score + 0.5 * visionMean) : tech.score;
