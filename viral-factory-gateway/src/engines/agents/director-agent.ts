@@ -19,6 +19,8 @@ export interface DirectorScenePlan {
   transition: DirectorTransition;
   characterBeat: CharacterBeat;
   why: string;
+  /** Variante (0..5) fijada por un reintento dirigido; si falta, se conserva la actual. */
+  variant?: number;
 }
 export interface DirectorPlanV2 {
   scenes: DirectorScenePlan[];
@@ -136,7 +138,8 @@ export function directorPlanToBody(plan: DirectorPlanV2, current: { sceneMedia: 
     const spec: SceneMediaSpec = { kind: s.route };
     if ((s.route === 'ai' || s.route === 'ai_image' || s.route === 'auto') && s.visualPrompt) spec.prompt = s.visualPrompt;
     if ((s.route === 'stock' || s.route === 'auto') && s.stockQuery) spec.query = s.stockQuery;
-    if (cur?.variant) spec.variant = cur.variant;
+    const variant = s.variant ?? cur?.variant;
+    if (variant) spec.variant = variant;
     return spec;
   });
   const sceneStyle = plan.scenes.map((s): SceneStyle => ({ transition: s.transition, motion: s.motion, characterBeat: s.characterBeat }));

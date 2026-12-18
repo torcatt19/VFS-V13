@@ -1,0 +1,143 @@
+import test, { afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { registerDirectorRoutes } from './director.js';
+import { buildBrief } from '../engines/render/director.js';
+import { setAgentLlmForTests } from '../engines/agents/agent-runtime.js';
+import type { AgentLlm } from '../engines/agents/types.js';
+import type { RouteDeps } from './types.js';
+
+const TEXT = 'Nadie te cuenta esto sobre el ahorro. Primero, gasta menos de lo que ganas. Segundo, invierte cada mes sin falta. Tercero, revisa tus gastos hormiga cada semana. Sigue para más trucos.';
+const CAPS = { aiVideo: true, aiImage: true, stock: true, stickman: false };
+const INPUT = { text: TEXT, purpose: 'viral', platform: 'vertical' };
+const AUTH = { authorization: 'Bearer t' };
+const meta = { provider: 'fake', model: 'm', ms: 1, repaired: false };
+const n = buildBrief(INPUT as never, CAPS, 1).sceneTexts.length;
+const dirRaw = () => ({ scenes: Array.from({ length: n }, () => ({ route: 'ai_image', visualPrompt: 'plano base', stockQuery: 'ahorro', motion: 'pan_right', transition: 'zoom', characterBeat: 'none', why: 'w' })), style: 'x', hookTreatment: 'y', pacing: 'fast' });
+const prodRaw = () => ({ voiceId: 'x', subtitleStyle: 'gaming', music: 'cinematic', musicVolume: 0.2, sfxByScene: Array.from({ length: n }, () => 'whoosh'), audioMix: { loudnessTarget: -14, musicDuckDb: -6 } });
+
+function fakeLlm(withAi = true) {
+  const calls = { director: 0, producer: 0 };
+  const llm: AgentLlm = {
+    available: () => withAi, vision: () => false,
+    async json<T>(p: { validate: (r: unknown) => T | null; trace?: { agent: string } }) {
+      const who = p.trace?.agent === 'producer' ? 'producer' : 'director';
+      calls[who]++;
+      const data = p.validate(who === 'producer' ? prodRaw() : dirRaw());
+      return data === null ? null : { data, meta };
+    },
+  };
+  return { llm, calls };
+}
+
+const failing = { passed: false, score: 40, usedAi: true, evidence: { framesChecked: 2 }, issues: [{ scene: 1, kind: 'artifact', severity: 'high', fix: 'change_route', detail: 'artefactos' }, { scene: 0, kind: 'static', severity: 'medium', fix: 'new_prompt', detail: 'estática' }] };
+
+async function setup(jobs: Record<string, unknown> = {}) {
+  const sent: Array<Record<string, any>> = [];
+  const app = Fastify();
+  app.get('/v1/render/produce-local/capabilities', async () => ({ capabilities: { aiVideo: { available: true }, aiImage: { available: true }, stock: { available: true }, stickman: { available: false } } }));
+  app.post('/v1/render/produce-local', async (req) => { sent.push(req.body as never); return { ok: true, job: { id: `job${sent.length}` } }; });
+  const store: Record<string, any> = { job1: { licenseId: 'L1', status: 'completed', result: {} }, ...jobs };
+  const deps = {
+    ctx: { config: { cloudflareAi: { accountId: '', apiToken: '', baseUrl: '', dailyTexts: 0 }, ffmpegBin: 'ffmpeg' }, jobStore: { get: (id: string) => store[id] }, toolRunner: { pick: () => null }, aiEngine: {} },
+    requireLicense: () => ({ licenseId: 'L1' }), requireAdmin: () => true, readIdempotencyKey: () => undefined,
+  } as unknown as RouteDeps;
+  registerDirectorRoutes(app, deps);
+  await app.ready();
+  const post = async (url: string, payload: object) => { const r = await app.inject({ method: 'POST', url, headers: AUTH, payload }); return { status: r.statusCode, json: r.json() as Record<string, any> }; };
+  return { app, sent, post, store };
+}
+afterEach(() => { setAgentLlmForTests(null); delete process.env.VF_INSPECTOR_MAX_RETRIES; delete process.env.VF_AGENTS; });
+
+test('completado sin QC con inspección guardada fallida: 202/200 targeted, mismo attempt, plan corregido sin llamar al Director ni al Productor', async () => {
+  const { llm, calls } = fakeLlm();
+  setAgentLlmForTests(llm);
+  const t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  assert.deepEqual([calls.director, calls.producer], [1, 1]);
+  t.store.job1.result = { inspection: failing };
+  const r = await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.targeted, true);
+  assert.equal(r.json.attempt, 1);
+  assert.deepEqual([calls.director, calls.producer], [1, 1], 'sin llamadas nuevas a la IA');
+  const sm = t.sent[1].sceneMedia;
+  assert.equal(sm[1].kind, 'stock', 'change_route: ai_image -> stock');
+  assert.equal(sm[0].kind, 'ai_image');
+  assert.match(sm[0].prompt, /encuadre distinto/);
+  assert.equal(sm[0].variant, 1);
+  assert.deepEqual(t.sent[1].audioMix, { loudnessTarget: -14, musicDuckDb: -6 });
+  await t.app.close();
+});
+
+test('una inspección enviada en el body se ignora: sin inspección guardada, 409 «no necesita reintento»', async () => {
+  setAgentLlmForTests(fakeLlm().llm);
+  const t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  const r = await t.post('/v1/director/retry', { jobId: 'job1', inspection: failing });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /no necesita reintento/);
+  assert.equal(t.sent.length, 1);
+  await t.app.close();
+});
+
+test('segundo reintento dirigido (doble clic): 409 «ya se corrigió» y no se manda nada a producir', async () => {
+  setAgentLlmForTests(fakeLlm().llm);
+  const t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  t.store.job1.result = { inspection: failing };
+  const a = await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(a.status, 200);
+  const b = await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(b.status, 409);
+  assert.match(b.json.error, /ya se corrigió/);
+  assert.equal(t.sent.length, 2, 'ningún produce-local (ni cobro) en el segundo');
+  // el vídeo corregido (job2) tampoco admite otro dirigido
+  t.store.job2 = { licenseId: 'L1', status: 'completed', result: { inspection: failing } };
+  const c = await t.post('/v1/director/retry', { jobId: 'job2' });
+  assert.equal(c.status, 409);
+  assert.match(c.json.error, /ya se corrigió/);
+  await t.app.close();
+});
+
+test('VF_INSPECTOR_MAX_RETRIES=2 permite dos', async () => {
+  process.env.VF_INSPECTOR_MAX_RETRIES = '2';
+  setAgentLlmForTests(fakeLlm().llm);
+  const t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  t.store.job1.result = { inspection: failing };
+  assert.equal((await t.post('/v1/director/retry', { jobId: 'job1' })).status, 200);
+  assert.equal((await t.post('/v1/director/retry', { jobId: 'job1' })).status, 200);
+  assert.equal((await t.post('/v1/director/retry', { jobId: 'job1' })).status, 409);
+  await t.app.close();
+});
+
+
+test('un trabajo fallido conserva el comportamiento actual (paso de estrategia, targeted no es true)', async () => {
+  setAgentLlmForTests(fakeLlm().llm);
+  const t = await setup({ jobF: { licenseId: 'L1', status: 'failed', error: 'boom' } });
+  await t.post('/v1/director/produce', INPUT);
+  t.store.job1 = { licenseId: 'L1', status: 'failed', error: 'boom', result: { inspection: failing } };
+  const r = await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.attempt, 2);
+  assert.notEqual(r.json.targeted, true);
+  await t.app.close();
+});
+
+test('sin plan guardado (reglas): se corrige un plan derivado del sceneMedia actual, sin llamar al Director', async () => {
+  const { llm, calls } = fakeLlm(false); // sin IA: reglas
+  setAgentLlmForTests(llm);
+  const t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  t.store.job1.result = { inspection: { ...failing, issues: [{ scene: 0, kind: 'static', severity: 'medium', fix: 'bump_variant', detail: 'd' }] } };
+  const r = await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.targeted, true);
+  assert.equal(calls.director, 0);
+  const before = t.sent[0].sceneMedia[0], after = t.sent[1].sceneMedia[0];
+  assert.equal(after.kind, before.kind);
+  assert.equal(after.variant, Math.min(5, (before.variant ?? 0) + 1));
+  assert.deepEqual(t.sent[1].sceneMedia.slice(1), t.sent[0].sceneMedia.slice(1), 'las demás escenas intactas');
+  await t.app.close();
+});

@@ -99,6 +99,8 @@ export async function runAgents(a: {
   radarBlock: string; cachedPlan?: DirectorPlanV2 | null;
   /** Mezcla ya decidida en un intento anterior (null = ya cayó a reglas): no se vuelve a llamar al Productor. */
   cachedMix?: ProductionMix | null;
+  /** Reintento dirigido sin plan guardado: no se vuelve a llamar al Director. */
+  skipDirector?: boolean;
 }): Promise<AgentsOutcome> {
   const { llm, licenseId, input, brief, rawCaps, attempt } = a;
   const routeKey = routeKeyFor(rawCaps, attempt);
@@ -116,7 +118,7 @@ export async function runAgents(a: {
   // Director
   let plan: DirectorPlanV2 | null = a.cachedPlan && a.cachedPlan.scenes.length === n ? a.cachedPlan : null;
   // Intento 3 (sin IA ni archivo): solo tarjetas; no vale la pena gastar una llamada del Director.
-  const textOnly = routeKey === '000';
+  const textOnly = routeKey === '000' || a.skipDirector === true;
   if (!plan && !textOnly) {
     say({ licenseId, agent: 'director', stage: 'director', state: 'working', text: 'Planificando cada escena' });
     try {
