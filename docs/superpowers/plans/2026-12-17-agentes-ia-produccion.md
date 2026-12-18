@@ -774,3 +774,123 @@ test('buildLocalFfmpegArgs dibuja el personaje antes de ass=', () => { /* args c
 
 - [ ] **Step 5: Commit** the docs and anything new not yet committed. Write a final report listing which files were
   left modified but not committed because they already had the owner's changes.
+
+---
+
+## Phase 7 — Professional finish for social (owner request, 2026-12-18)
+
+The owner's request, verbatim summary: the MP4 must leave VFS with a professional finish ready for TikTok, Reels and Shorts, without rebuilding the project or breaking what already works (`127.0.0.1:8787`, local FFmpeg, the `remote_gpu` / `comfyui` connectors and the current fallback chain).
+
+Problems seen in the last render (`video_1.mp4`, 50.6 s):
+- the inspector only runs after the MP4 is generated;
+- the voice reads literal instructions from the prompt;
+- scenes unrelated to the narration;
+- 16:9 clips with blurred bars;
+- slow pacing.
+
+Root causes found in the code:
+- `produce-local` (AI Mode) narrates `sanitizeNarrationText(body.script)` with no instruction detection. `analyzePastedText` only runs in the director route.
+- `needsBlurFit` (ffmpeg-local.ts ~786) blurs EVERY off-ratio source (ratio > 1.3). In 9:16, every 16:9 stock clip therefore becomes a blurred letterbox.
+- Stock candidates are taken in provider order, with no relevance score against the scene.
+- QC and vision only run after export.
+
+Global for this phase:
+- Every new behaviour sits behind `finishPreset: 'social_pro'`, an additive produce-local body field. Without it, the output is identical to today.
+- The Studio sends `finishPreset: 'social_pro'` for 9:16 in easy mode and AI Mode. It is controlled by a shared pref `socialFinish`, default on, with the checkbox «Acabado profesional para redes».
+- The script gate (Task 15) applies always. That is the owner's explicit requirement: block the render if meta text remains.
+
+### Task 15: Script gate before TTS
+- Create `viral-factory-gateway/src/engines/render/script-polish.ts` and its test.
+- `export async function polishScript(llm: AgentLlm | null, raw: string, opts: { purpose?: string; targetSec?: number; trace?: AgentTrace }): Promise<{ narration: string; source: 'clean' | 'ai' | 'rules'; changed: boolean; removed: string[]; blocked?: string }>`
+- Behaviour:
+  1. Run `analyzePastedText`.
+  2. If the kind is `script` and no sentence is meta, return it unchanged with `source: 'clean'`.
+  3. Otherwise make one LLM call returning JSON `{ narration }`, in natural Spanish. The prompt asks for:
+     - a hook in the first sentence;
+     - short sentences of 8–14 words;
+     - a closing line or CTA;
+     - about `wordsForDuration(targetSec)` words;
+     - no stage directions;
+     - no "escena", "plano", "voz en off", "narración", "mostrar" and the like;
+     - no copying of instructions.
+  4. Validate the result: no sentence may satisfy `isDirective`, and none may match the exported `META_RESIDUE` regex.
+  5. If the AI is unavailable or fails, the rules fallback keeps only the spoken sentences.
+  6. If the result is still empty or meta, return `blocked` with a Spanish message explaining what to change.
+- In `produce-local` (render.ts, before `planLocalProduction` in both the preview plan and produce routes):
+  - polish the script;
+  - if `blocked`, answer 422 `{ ok:false, code:'script_has_instructions', error, removed }` with no charge;
+  - otherwise narrate the polished text;
+  - `result.script = { source, changed, removed }`.
+- The director route: when the input is `mixed` and an LLM is available, polish the narration through the same function.
+- Activity bus: stage `script`.
+- Tests:
+  - the owner's sample: «Mostrar un amanecer… Explicar por qué… Narración en español…» comes out with no directives;
+  - the blocked case;
+  - a clean script passes through unchanged;
+  - the produce-local 422.
+
+### Task 16: Relevance-ranked media and pre-render QC (preflight)
+- Create `viral-factory-gateway/src/engines/render/media-relevance.ts` and its test:
+  - `sceneKeywords(text, extraQuery?)`: Spanish stopwords removed; reuse `query-smart.ts` where it fits.
+  - `scoreCandidate(c: { title?; tags?; alt?; url; width?; height?; durationSec? }, kw, aspect)`:
+    - 0–100: keyword overlap 60 %, orientation match 25 % (portrait for 9:16), resolution 15 %.
+    - `MIN_RELEVANCE = 35`.
+  - `rankCandidates(...)`.
+- In the produce-local stock path, under `social_pro`:
+  - rank the candidates and drop those under the minimum;
+  - try the next candidate, then fall down the existing route ladder;
+  - record the scores in the scene report.
+- Create `viral-factory-gateway/src/engines/agents/preflight-qc.ts` and its test:
+  - After the media are resolved and BEFORE export, for each scene: run `assessClip` on local clips (black, static, unreadable), plus an optional vision relevance check of 1 mid frame against the narration.
+  - Vision runs in batches of 2, at most 4 calls, using the same `framesSeen` validation as the inspector.
+  - Results are cached in `data/qc-cache.json`, keyed by `sha256(mediaUrl + sceneText)`, with a TTL of 7 days.
+  - Failing scenes get ONE selective re-resolve: next candidate, then variant +1, then the next route.
+  - The outcome goes in `result.preflight = { scenes: [{ scene, ok, reasons, score }], retried: number[], usedAi }`.
+  - Activity events go out with `agent: 'inspector', stage: 'inspector'` before stage `render`.
+- The post-render inspector (agents.ts inspect route) reuses the preflight evidence: frames already checked are not re-sent to vision.
+
+### Task 17: Native vertical framing (no blurred letterbox)
+In ffmpeg-local.ts:
+- Add `chooseFraming(srcW, srcH, W, H, kind, preset)`, returning `'native' | 'cover' | 'cover_pan' | 'blur'`.
+- Under `social_pro`:
+  - cover-scale and centre-crop to fill;
+  - for landscape VIDEO in 9:16 use `cover_pan`, a slow horizontal drift of the crop window across ≤ 30 % of the spare width over the clip;
+  - stills keep the Ken Burns zoom, but subtler (1.00→1.06);
+  - `blur` is used only when the cover crop would upscale the source more than 2.2× (low-res) or the source is extreme (ratio > 2.6).
+- Without the preset, keep `needsBlurFit` exactly as it is.
+- Media search ranking (Task 16) already prefers portrait.
+- Tests: args for each framing; preset off → byte-identical args.
+
+### Task 18: Modern montage and finish
+Under `social_pro`:
+- Pacing: split scenes longer than 4.2 s into 2 shots (second shot: alternate crop offset or zoom on the same media, or the next ranked candidate if one exists). Average shot length ≤ 3.5 s.
+- Transitions: xfade 0.15–0.2 s, choosing cut, whip or zoom; no fades longer than 0.25 s.
+- Subtitles:
+  - dynamic word-by-word highlight using the existing hormozi style;
+  - placed in the social safe zone: centre band around 60–72 % of the height, clear of the bottom 18 % and the right 12 %;
+  - ≤ 3 words per line, large bold font with an outline.
+- `subtitleBandFor` takes the preset so the character layer stays clear of the new band.
+- Audio: target −14 LUFS (TP −1); music bed ducking is stronger (`musicDuckDb` −6 by default); short fades at the start and end; SFX on cuts as today.
+- Studio:
+  - the `socialFinish` pref and checkbox in easy mode and AI Mode;
+  - send `finishPreset: 'social_pro'` for 9:16;
+  - the director brief body sets it from `DirectorInput.finishPreset`.
+- Tests:
+  - args with the preset: shot split, xfade duration, ASS `MarginV`/alignment, loudnorm `I=-14`;
+  - preset off → identical.
+
+### Task 19: Verification
+- Real runs on the Gateway with ffmpeg and the owner's token from `.env` (never printed), free routes only:
+  1. easy mode with the owner-style directive prompt, `social_pro`;
+  2. AI Mode with the same text;
+  3. the same text with the preset off, for comparison.
+- Measure and report for each:
+  - narration text: no meta;
+  - framing counts: cover vs blur;
+  - average shot length;
+  - integrated LUFS;
+  - preflight rejections and retries;
+  - the inspector score.
+- Save the evidence in `viral-factory-gateway/data/acabado-pro-20261218/`, including 3 keyframes per video.
+- Full test suites and both tsc runs.
+- Update `ARCHITECTURE.md` with the finish pipeline.
