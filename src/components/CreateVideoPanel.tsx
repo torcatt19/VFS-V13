@@ -14,6 +14,7 @@ import {
   listEngines,
   agentsPlan,
   previewScenePlan,
+  polishScript,
   recommendEngines,
   resolveOutputUrl,
   submitProduceLocal,
@@ -35,6 +36,9 @@ import {
   SCRIPT_MOODS,
   SCRIPT_TEMPLATES,
   SCRIPT_SUBTITLE_STYLES,
+  applyPolished,
+  undoPolish,
+  isScriptInstructionsError,
   canSubmit,
   canSubmitScript,
   clampDuration,
@@ -114,6 +118,10 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [planScenes, setPlanScenes] = useState<PlanScene[]>([]);
   const [planError, setPlanError] = useState<string | null>(null);
   const [pendingRewrite, setPendingRewrite] = useState(false);
+  const [instructionsBlocked, setInstructionsBlocked] = useState(false);
+  const [undoScript, setUndoScript] = useState<string | null>(null);
+  const [polishing, setPolishing] = useState(false);
+  const [polishError, setPolishError] = useState<string | null>(null);
   const [edits, setEdits] = useState<SceneEdit[]>([]);
   const [useAgents, setUseAgents] = useState(prefs0.current.useAgents);
   // Informe del equipo: «Corregir con el Inspector» solo ajusta las escenas; rehacer (y gastar) lo decide la persona con «Producir».
@@ -314,6 +322,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
     if (mode !== 'script' || !online || script.trim().length < 4) {
       setPlanScenes([]);
       setPendingRewrite(false);
+      setInstructionsBlocked(false);
       setPlanError(null);
       setAgentsData(null);
       setAgentsNote(null);
@@ -327,6 +336,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
         if (!live || !mounted.current) return;
         setPlanScenes(plan.scenes);
         setPendingRewrite(plan.pendingRewrite === true);
+        setInstructionsBlocked(false);
         setEdits(resizeEdits(editsRef.current, plan.scenes.length));
         setPlanError(null);
         editsRef.current = resizeEdits(editsRef.current, plan.scenes.length);
@@ -334,6 +344,8 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
       } catch (e) {
         if (!live || !mounted.current) return;
         setPlanScenes([]);
+        setPendingRewrite(false);
+        setInstructionsBlocked(isScriptInstructionsError(e));
         setPlanError(e instanceof Error ? e.message : 'No se pudo preparar el plan.');
       }
     }, 600);
@@ -342,6 +354,28 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
       clearTimeout(t);
     };
   }, [mode, online, script, mood]);
+
+  // «Reescribir con IA»: solo a petición (nunca mientras se escribe). El editor recibe la narración limpia y se puede deshacer.
+  async function rewriteWithAi() {
+    if (polishing || !script.trim()) return;
+    setPolishing(true);
+    setPolishError(null);
+    try {
+      const r = await polishScript(cfgRef.current, { script: script.trim() });
+      const next = applyPolished({ script, undo: undoScript }, r.narration);
+      setScript(next.script);
+      setUndoScript(next.undo);
+    } catch (e) {
+      setPolishError(e instanceof Error ? e.message : 'No se pudo reescribir el guion.');
+    } finally {
+      if (mounted.current) setPolishing(false);
+    }
+  }
+  function undoRewrite() {
+    const back = undoPolish({ script, undo: undoScript });
+    setScript(back.script);
+    setUndoScript(back.undo);
+  }
 
   async function pickImage(file: File | undefined) {
     if (!file) return;
@@ -623,7 +657,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                       rows={7}
                       value={script}
                       disabled={busy}
-                      onChange={(e) => setScript(e.target.value)}
+                      onChange={(e) => { setScript(e.target.value); setUndoScript(null); }}
                       placeholder="Tres errores que te hacen perder seguidores. Primero: publicas sin gancho. Segundo: tus vídeos no tienen ritmo. Tercero: nunca pides una acción al final."
                       className="w-full rounded-lg bg-vf-card border border-white/15 p-3 text-base placeholder:text-vf-faint focus:outline-none focus:border-vf-accent resize-y"
                     />
@@ -721,6 +755,13 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                 <div className="space-y-2">
                   <h2 className="text-sm font-semibold text-vf-subtle">3 · Escenas e imágenes</h2>
                   {planError && <p role="alert" className="text-sm text-vf-danger">{planError}</p>}
+                  {(pendingRewrite || instructionsBlocked || undoScript !== null) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(pendingRewrite || instructionsBlocked) && <button type="button" onClick={() => void rewriteWithAi()} disabled={busy || polishing} className="rounded-lg border border-vf-accent/60 px-3 py-1 text-sm text-vf-accent disabled:opacity-50">{polishing ? 'Reescribiendo…' : 'Reescribir con IA'}</button>}
+                      {undoScript !== null && <button type="button" onClick={undoRewrite} disabled={busy || polishing} className="rounded-lg border border-white/20 px-3 py-1 text-sm text-vf-subtle disabled:opacity-50">Deshacer</button>}
+                      {polishError && <span role="alert" className="text-xs text-vf-danger">{polishError}</span>}
+                    </div>
+                  )}
                   {!planError && planScenes.length === 0 && <p className="text-sm text-vf-muted">Escribe tu guion y aquí aparecerán sus escenas.</p>}
                   {planScenes.length > 0 && pendingRewrite && <p className="text-xs text-vf-muted">La IA pulirá este guion al producir (gancho, ritmo y cierre).</p>}
                   {planScenes.length > 0 && (

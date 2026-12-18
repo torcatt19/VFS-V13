@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_DURATIONS, DRAFT_CHOICE, isUsableImageRef, autoChoice, buildChoices, canSubmit, clampDuration, clampSplit, emptyAdvice, jobSettled, originLabel, resolveChoice } from './createVideoView.ts';
+import { applyPolished, undoPolish, isScriptInstructionsError, AI_DURATIONS, DRAFT_CHOICE, isUsableImageRef, autoChoice, buildChoices, canSubmit, clampDuration, clampSplit, emptyAdvice, jobSettled, originLabel, resolveChoice } from './createVideoView.ts';
 import { DEFAULT_SCRIPT_PREFS, SCRIPT_TEMPLATES, parseScriptPrefs, placeholderCount, buildSceneMedia, countSources, describeSceneReport, emptyEdit, applyImportedClips, resizeEdits, sceneWarnings, scriptOriginLabel, SCRIPT_LIMITS, SCRIPT_ORIGIN_LABEL, canSubmitScript, estimateScript } from './createVideoView.ts';
 import type { EngineRecommendation } from './enginesClient.ts';
 
@@ -314,4 +314,25 @@ test('buildSceneMedia envia la variante de las fuentes que la admiten', () => {
   assert.equal(m?.[0]?.variant, 2);
   assert.equal(m?.[1]?.variant, 1);
   assert.equal(m?.[2], null);
+});
+
+test('reescribir con IA: antes, después y deshacer', () => {
+  const before = { script: 'Mostrar un amanecer. Explicar por qué.', undo: null as string | null };
+  const after = applyPolished(before, 'El mar al amanecer calma tu mente.');
+  assert.equal(after.script, 'El mar al amanecer calma tu mente.');
+  assert.equal(after.undo, before.script);
+  const back = undoPolish(after);
+  assert.deepEqual(back, { script: before.script, undo: null });
+  assert.deepEqual(undoPolish(back), back, 'sin nada que deshacer no cambia');
+  assert.equal(before.script, 'Mostrar un amanecer. Explicar por qué.', 'no muta la entrada');
+  // dos reescrituras seguidas: deshacer vuelve a la última versión, no a la primera
+  const again = applyPolished(after, 'Otra versión.');
+  assert.equal(undoPolish(again).script, after.script);
+});
+
+test('isScriptInstructionsError: solo el 422 script_has_instructions', () => {
+  assert.equal(isScriptInstructionsError({ status: 422, body: { code: 'script_has_instructions' } }), true);
+  assert.equal(isScriptInstructionsError({ status: 422, body: { code: 'otra' } }), false);
+  assert.equal(isScriptInstructionsError(new Error('x')), false);
+  assert.equal(isScriptInstructionsError(null), false);
 });

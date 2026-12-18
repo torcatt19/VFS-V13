@@ -510,3 +510,17 @@ export function mergeAgentPlan(current: SceneEdit[], prev: { applied: SceneEdit[
   const applied = applyAgentSuggestions(base, media, suggested);
   return { edits: applied, applied, filled: suggested.map((sg, i) => sg && applied[i] !== base[i]) };
 }
+
+/** «Reescribir con IA» del guion: estado del editor antes/después y para deshacer (puro). */
+export interface PolishState { script: string; undo: string | null }
+export function applyPolished(state: PolishState, narration: string): PolishState {
+  return { script: narration, undo: state.script };
+}
+export function undoPolish(state: PolishState): PolishState {
+  return state.undo === null ? state : { script: state.undo, undo: null };
+}
+/** ¿El error del plan es el 422 «el guion todavía tiene instrucciones» (se puede ofrecer reescribirlo con IA)? */
+export function isScriptInstructionsError(e: unknown): boolean {
+  const body = (e as { status?: unknown; body?: { code?: unknown } } | null)?.body;
+  return !!body && body.code === 'script_has_instructions';
+}

@@ -8,6 +8,7 @@ import { planLocalProduction } from '../engines/render/local-production.js';
 import { setAgentLlmForTests } from '../engines/agents/agent-runtime.js';
 import type { AgentLlm } from '../engines/agents/types.js';
 import type { RouteDeps } from './types.js';
+import { scriptPolishCache } from '../engines/render/script-polish-cache.js';
 
 const SCRIPT = 'Nadie te cuenta esto sobre el ahorro. Primero, gasta menos de lo que ganas. Segundo, invierte cada mes sin falta. Tercero, revisa tus gastos hormiga cada semana. Sigue para más trucos.';
 const N = planLocalProduction(SCRIPT).scenes.length;
@@ -130,4 +131,54 @@ test('el Director devuelve otro número de escenas: se trata como reglas', async
   assert.equal(json.agentsRun.director, 'rules');
   assert.ok(json.suggested.every((s: boolean) => !s));
   assert.equal(json.sceneMedia.length, N);
+});
+
+// --- POST /v1/agents/polish-script ---
+const OWNER_RAW = 'Mostrar un amanecer sobre el mar con primeros planos. Explicar por qué el agua calma la mente. Narración en español, utilizar imágenes de olas y datos sorprendentes.';
+const POLISHED = 'El mar al amanecer tiene un truco secreto. Su ruido baja el ritmo de tu mente. Guarda este vídeo y vuelve cuando lo necesites.';
+async function polishSetup(authed = true) {
+  const app = Fastify();
+  const deps = {
+    ctx: { config: { cloudflareAi: { accountId: '', apiToken: '', baseUrl: '', dailyTexts: 0 } }, aiEngine: {} },
+    requireLicense: (_req: unknown, reply: { code: (n: number) => { send: (b: unknown) => void } }) => { if (!authed) { reply.code(401).send({ ok: false }); return null; } return { licenseId: 'L-polish' }; },
+  } as unknown as RouteDeps;
+  registerAgentRoutes(app, deps);
+  await app.ready();
+  return (payload: object) => app.inject({ method: 'POST', url: '/v1/agents/polish-script', headers: { authorization: 'Bearer t' }, payload });
+}
+function countingPolishLlm(raw: unknown, calls: { n: number }): AgentLlm {
+  return { available: () => true, vision: () => false, async json<T>(p: { validate: (r: unknown) => T | null }) { calls.n++; const d = p.validate(raw); return d === null ? null : { data: d, meta }; } };
+}
+
+test('polish-script: la IA reescribe, 0 créditos, y la segunda llamada igual sale de la caché', async () => {
+  scriptPolishCache.clear();
+  const calls = { n: 0 };
+  setAgentLlmForTests(countingPolishLlm({ narration: POLISHED }, calls));
+  const post = await polishSetup();
+  const r1 = await post({ script: OWNER_RAW, targetSec: 30 });
+  assert.equal(r1.statusCode, 200, r1.body);
+  const j = r1.json();
+  assert.equal(j.ok, true);
+  assert.equal(j.source, 'ai');
+  assert.equal(j.changed, true);
+  assert.equal(j.narration, POLISHED);
+  assert.ok(j.removed.length >= 2);
+  const r2 = await post({ script: OWNER_RAW, targetSec: 30 });
+  assert.equal(r2.json().narration, POLISHED);
+  assert.equal(calls.n, 1);
+  scriptPolishCache.clear();
+});
+
+test('polish-script: sin licencia 401; sin guion 400; bloqueado 422 script_has_instructions', async () => {
+  assert.equal((await (await polishSetup(false))({ script: OWNER_RAW })).statusCode, 401);
+  const post = await polishSetup();
+  assert.equal((await post({ script: '  ' })).statusCode, 400);
+  setAgentLlmForTests({ available: () => false, vision: () => false, async json() { return null; } });
+  const r = await post({ script: OWNER_RAW });
+  assert.equal(r.statusCode, 422, r.body);
+  const b = r.json();
+  assert.equal(b.ok, false);
+  assert.equal(b.code, 'script_has_instructions');
+  assert.ok(b.removed.length >= 2);
+  assert.match(b.error, /instrucciones/i);
 });

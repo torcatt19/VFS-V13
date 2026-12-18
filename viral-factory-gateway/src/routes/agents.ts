@@ -19,6 +19,7 @@ import { assessClip as realAssessClip, type ClipQcReport } from '../engines/rend
 import { LOCAL_UPLOAD_DIR, resolveSafeFile } from '../engines/render/ffmpeg-local.js';
 import { collectSystemCheck, explainSystemCheck, gatewayRootDir, type SystemCheckItem } from '../engines/agents/system-inspector.js';
 import { getRadarV9PromptBlock } from './radar.js';
+import { polishScriptCached } from '../engines/render/script-polish-cache.js';
 import type { RouteDeps } from './types.js';
 
 const MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
@@ -120,6 +121,22 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
 
     const planId = plan ? planCache.put(licenseId, hashText(sceneTexts.join('|')), plan) : `rules-${randomBytes(4).toString('hex')}`;
     return { ok: true, planId, ...out };
+  });
+
+  /** POST /v1/agents/polish-script: reescribe un guion con instrucciones en narración natural (IA, caché compartida). 0 créditos; bloqueado = 422 script_has_instructions. Solo se llama a petición (botón «Reescribir con IA»). */
+  app.post('/v1/agents/polish-script', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const b = (req.body || {}) as { script?: unknown; targetSec?: unknown };
+    const script = sanitizeNarrationText(typeof b.script === 'string' ? b.script : '');
+    if (!script) return reply.code(400).send({ ok: false, error: 'El campo "script" es obligatorio.' });
+    const t = Number(b.targetSec);
+    const targetSec = Number.isFinite(t) && t >= 5 && t <= 600 ? Math.round(t) : undefined;
+    let llm = null;
+    if (agentsEnabled()) { try { llm = getAgentLlm(deps); } catch { llm = null; } }
+    const res = await polishScriptCached(llm, rec.licenseId, script, { targetSec, trace: { agent: 'director', licenseId: rec.licenseId } });
+    if (res.blocked) return reply.code(422).send({ ok: false, code: 'script_has_instructions', error: res.blocked, removed: res.removed });
+    return { ok: true, narration: res.narration, source: res.source, changed: res.changed, removed: res.removed };
   });
 
   /** POST /v1/agents/inspect/:jobId: el Inspector revisa el vídeo ya producido. 0 créditos; guarda result.inspection y la devuelve guardada salvo ?force=1. */
