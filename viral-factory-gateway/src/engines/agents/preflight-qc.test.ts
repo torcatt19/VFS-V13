@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { QcCache, qcKey, runPreflight, type PreflightDeps, type PreflightSceneInput } from './preflight-qc.js';
+import { QcCache, qcKey, runPreflight, runPreflightWithDeadline, type PreflightDeps, type PreflightSceneInput } from './preflight-qc.js';
 import type { AgentLlm } from './types.js';
 import type { ClipQcReport } from '../render/clip-qc.js';
 
@@ -152,4 +152,29 @@ test('las escenas con relevancia más baja pasan primero a la visión', async ()
   const llm = fakeLlm((s) => { order.push(s); return { score: 90 }; });
   await runPreflight([scene(0, { relevance: 90 }), scene(1, { relevance: 40 }), scene(2, { relevance: undefined }), scene(3, { relevance: 70 })], mk(llm, { maxVisionCalls: 1 }));
   assert.deepEqual(order.sort(), [1, 2], 'con 1 llamada de 2 fotogramas: la desconocida y la más baja');
+});
+
+test('no se cachean fallos pasajeros: negro/estático, error de ffmpeg ni visión fallida; sí lo aprobado y el off_topic por visión', async () => {
+  const file = path.join(tmp(), 'qc.json');
+  const cache = new QcCache(file);
+  const llmNull = fakeLlm(() => ({ score: 90 }), { seen: () => 99 });
+  await runPreflight([scene(0)], mk(llmNull, { cache }));
+  assert.equal(cache.get(qcKey('/v1/media/uploads/clip0.mp4', 'Frase de la escena 0')), undefined, 'visión fallida');
+  await runPreflight([scene(1)], mk(fakeLlm(() => ({ score: 90 })), { cache, assessClip: async () => ({ ok: false, flags: ['static'], metrics: null, checkedAt: '' }) }));
+  assert.equal(cache.get(qcKey('/v1/media/uploads/clip1.mp4', 'Frase de la escena 1')), undefined, 'estático');
+  await runPreflight([scene(2)], mk(fakeLlm(() => ({ score: 90 })), { cache, assessClip: async () => { throw new Error('ffmpeg'); } }));
+  assert.equal(cache.get(qcKey('/v1/media/uploads/clip2.mp4', 'Frase de la escena 2')), undefined, 'error de ffmpeg');
+  await runPreflight([scene(3)], mk(fakeLlm(() => ({ score: 90 })), { cache }));
+  assert.ok(cache.get(qcKey('/v1/media/uploads/clip3.mp4', 'Frase de la escena 3')), 'aprobado se cachea');
+  await runPreflight([scene(4)], mk(fakeLlm(() => ({ score: 5, issues: [{ kind: 'off_topic', severity: 'high', fix: 'none', detail: 'x' }] })), { cache }));
+  assert.equal(cache.get(qcKey('/v1/media/uploads/clip4.mp4', 'Frase de la escena 4'))?.ok, false, 'off_topic por visión se cachea');
+});
+
+test('la extracción de fotograma tiene plazo propio y un plazo global corta la preflight', async () => {
+  const llm = fakeLlm(() => ({ score: 90 }));
+  const r = await runPreflight([scene(0)], mk(llm, { frameTimeoutMs: 20, probe: { frameJpeg: () => new Promise(() => { /* nunca responde */ }) } }));
+  assert.equal(llm.calls, 0);
+  assert.ok(r.notes.some((n) => /no se pudo extraer el fotograma/.test(n)));
+  const slow = await runPreflightWithDeadline([scene(0)], mk(llm, { assessClip: () => new Promise(() => { /* colgado */ }) }), 30);
+  assert.ok('timedOut' in slow);
 });

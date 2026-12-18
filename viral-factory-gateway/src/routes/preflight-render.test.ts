@@ -98,6 +98,14 @@ test("social_pro: elige el medio pertinente, guarda su puntuación y emite el in
     assert.ok(insp.length >= 2 && insp[0].state === 'working', JSON.stringify(insp));
     const renderDone = ev.find((e) => e.stage === 'render' && e.state === 'done');
     assert.ok(renderDone && insp.every((e) => e.seq < renderDone.seq), 'la preflight termina antes de que el render dé por hecho el vídeo');
+    // Orden de etapas: inspector working → inspector done/rules → render working (exportando) → render done.
+    const seq = ev.filter((e) => (e.agent === 'inspector' || e.stage === 'render')).map((e) => `${e.agent === 'inspector' ? 'inspector' : 'render'}:${e.state}`);
+    const firstInspDone = seq.findIndex((x) => x === 'inspector:done' || x === 'inspector:rules');
+    assert.equal(seq[0], 'render:working');
+    assert.equal(seq[1], 'inspector:working');
+    assert.ok(firstInspDone > 1, seq.join(' > '));
+    assert.equal(seq[firstInspDone + 1], 'render:working', 'tras la preflight el render vuelve a figurar activo');
+    assert.equal(seq[seq.length - 1], 'render:done');
   } finally { setAgentLlmForTests(null); await app.close(); }
 });
 

@@ -187,3 +187,10 @@ test('todos los lotes fallan -> usedAi false y nota técnica', async () => {
   assert.equal(r.score, 75);
   assert.equal(r.meta, undefined);
 });
+
+test('priorVision: usedAi no se activa si en esta inspección ninguna llamada de IA tuvo éxito', async () => {
+  const llm = fakeLlm(null);
+  const r = await inspectVideo(llm, baseInput({ priorVision: [{ scene: 0, score: 90 }] }), fakeProbe());
+  assert.equal(r.usedAi, false);
+  assert.ok(llm.images >= 1, 'los fotogramas finales se siguen enviando');
+});

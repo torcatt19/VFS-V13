@@ -107,12 +107,33 @@ export interface PreflightDeps {
   env?: NodeJS.ProcessEnv;
   trace?: AgentTrace;
   maxVisionCalls?: number;
+  /** Tiempo máximo de extracción de un fotograma (por defecto 15 s). */
+  frameTimeoutMs?: number;
+  /** Si `aborted` pasa a true (plazo global vencido) no se inicia más trabajo. */
+  abort?: { aborted: boolean };
   say?: (state: 'working' | 'done' | 'rules' | 'error', text: string) => void;
   /** Un único intento por escena que falla: devuelve el medio nuevo (ya aplicado por quien llama) o null. */
   reResolve?: (index: number, reasons: string[]) => Promise<PreflightSceneInput | null>;
 }
 
 interface Pending { input: PreflightSceneInput; tech: { reasons: string[]; ok: boolean; clipSec?: number }; res: PreflightSceneResult }
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+/** Plazo global: si vence, `runPreflight` deja de iniciar trabajo y quien llama sigue sin preflight. */
+export async function runPreflightWithDeadline(scenes: PreflightSceneInput[], deps: PreflightDeps, ms = 120_000): Promise<{ result: PreflightResult } | { timedOut: true }> {
+  const abort = deps.abort ?? { aborted: false };
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<{ timedOut: true }>((resolve) => { timer = setTimeout(() => { abort.aborted = true; resolve({ timedOut: true }); }, ms); });
+  try {
+    return await Promise.race([runPreflight(scenes, { ...deps, abort }).then((result) => ({ result })), deadline]);
+  } finally { if (timer) clearTimeout(timer); }
+}
 
 const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
 
@@ -174,20 +195,21 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
     const res: PreflightSceneResult = { scene: input.index, ok: t.ok, reasons: t.reasons, score: t.score };
     results.set(input.index, res);
     const needsVision = t.ok && !!input.file && input.kind !== 'text' && visionWanted;
-    if (!needsVision) { if (key && !t.remote) deps.cache?.set(key, { ok: res.ok, reasons: res.reasons, score: res.score, vision: false }); if (t.remote) notes.push(`escena ${input.index + 1}: medio solo remoto, sin revisar`); return null; }
+    // Solo se cachea lo definitivo: un fallo técnico (negro, estático, ilegible, error de ffmpeg) puede ser pasajero.
+    if (!needsVision) { if (key && !t.remote && t.ok && !t.reasons.includes('qc_unavailable')) deps.cache?.set(key, { ok: true, reasons: res.reasons, score: res.score, vision: false }); if (t.remote) notes.push(`escena ${input.index + 1}: medio solo remoto, sin revisar`); return null; }
     return { input, tech: { reasons: t.reasons, ok: t.ok, clipSec: t.clipSec }, res };
   };
 
   /** Una llamada de visión para ≤ 2 escenas. Devuelve false si se agotó el cupo. */
   const visionBatch = async (batch: Pending[]): Promise<boolean> => {
-    if (calls >= maxCalls || !batch.length) return false;
+    if (calls >= maxCalls || !batch.length || deps.abort?.aborted) return false;
     const images: LabeledImageInput[] = [];
     const usable: Pending[] = [];
     for (const p of batch) {
       const dur = Math.max(0.1, Math.min(p.input.durationSec || 0, p.tech.clipSec ?? Infinity));
       const t = p.input.isImage || p.input.kind === 'image' ? 0 : Math.round((dur / 2) * 1000) / 1000;
       try {
-        const jpg = await deps.probe.frameJpeg(p.input.file as string, t, 384);
+        const jpg = await withTimeout(deps.probe.frameJpeg(p.input.file as string, t, 384), deps.frameTimeoutMs ?? 15_000);
         images.push({ label: `escena ${p.input.index}`, base64: jpg.toString('base64'), mimeType: 'image/jpeg' });
         usable.push(p);
       } catch { notes.push(`escena ${p.input.index + 1}: no se pudo extraer el fotograma`); }
@@ -208,7 +230,8 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
       const j = judgeVision(f);
       const res: PreflightSceneResult = { scene: f.scene, ok: j.ok, reasons: [...p.tech.reasons, ...j.reasons], score: f.score, visionChecked: true };
       results.set(f.scene, res);
-      if (p.input.cacheUrl ?? p.input.url) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, p.input.text), { ok: res.ok, reasons: res.reasons, score: res.score, vision: true });
+      // Definitivo = aprobado, o fuera de tema juzgado por visión (no se cachean negro/artefacto por si es un fallo pasajero).
+      if (!res.reasons.includes('qc_unavailable') && (res.ok || res.reasons.some((x) => x.startsWith('off_topic') || x.startsWith('low_vision_score'))) && (p.input.cacheUrl ?? p.input.url)) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, p.input.text), { ok: res.ok, reasons: res.reasons, score: res.score, vision: true });
     }
     return true;
   };
@@ -218,11 +241,6 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
     const sorted = [...pending].sort((a, b) => (a.input.relevance ?? -1) - (b.input.relevance ?? -1));
     for (let k = 0; k < sorted.length; k += VISION_BATCH) {
       if (!(await visionBatch(sorted.slice(k, k + VISION_BATCH)))) { notes.push(`visión: tope de ${maxCalls} llamadas; ${sorted.length - k} escena(s) sin revisar con visión`); break; }
-    }
-    // Las que no llegaron a la visión se guardan solo con su resultado técnico.
-    for (const p of pending) {
-      const r = results.get(p.input.index);
-      if (r && !r.visionChecked && (p.input.cacheUrl ?? p.input.url)) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, p.input.text), { ok: r.ok, reasons: r.reasons, score: r.score, vision: false });
     }
   };
 
@@ -240,6 +258,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
   if (deps.reResolve) {
     for (const s of scenes) {
       const r = results.get(s.index);
+      if (deps.abort?.aborted) break;
       if (!r || r.ok || s.retryable === false || s.kind === 'text') continue;
       say('working', `Escena ${s.index + 1}: ${r.reasons[0] ?? 'no pasa el control'}; buscando otro medio`);
       let alt: PreflightSceneInput | null = null;

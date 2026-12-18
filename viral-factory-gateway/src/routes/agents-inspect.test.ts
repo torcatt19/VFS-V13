@@ -150,14 +150,15 @@ test('segunda llamada devuelve la inspección guardada sin llamar al LLM; ?force
 });
 let store: Map<string, any> | undefined;
 
-test('preflight previa: las escenas ya verificadas con visión no se reenvían y su puntuación cuenta', async () => {
+test('preflight previa: los fotogramas finales SÍ se envían (composición) pero off_topic/black/static de escenas aprobadas se ignoran', async () => {
   const seen: number[][] = [];
   setAgentLlmForTests({
     available: () => true, vision: () => true,
     async json<T>(p: { validate: (r: unknown) => T | null; images?: Array<{ label: string }> }) {
       const labels = (p.images ?? []).map((i) => Number(i.label.replace('escena ', '')));
       seen.push(labels);
-      const data = p.validate({ framesSeen: labels.length, frames: labels.map((scene) => ({ scene, score: 60, issues: [] })) });
+      const frames = labels.map((scene) => ({ scene, score: 60, issues: [{ kind: 'off_topic', severity: 'high', fix: 'none', detail: 'x' }, { kind: 'character_blocks', severity: 'medium', fix: 'move_character', detail: 'tapa' }] }));
+      const data = p.validate({ framesSeen: labels.length, frames });
       return data === null ? null : { data, meta };
     },
   });
@@ -166,8 +167,20 @@ test('preflight previa: las escenas ya verificadas con visión no se reenvían y
   const { post } = await setup(job);
   const r = await post('J1');
   assert.equal(r.status, 200);
-  assert.deepEqual(seen, [[1]], 'solo la escena 1 (no aprobada en la preflight) va a visión');
-  assert.equal(r.json.inspection.usedAi, true);
-  assert.ok(r.json.inspection.evidence.notes.some((n: string) => /ya verificadas en la preflight/.test(n)));
-  assert.equal(r.json.inspection.evidence.framesChecked, 1);
+  assert.deepEqual(seen, [[0, 1]], 'las dos escenas van a visión: el personaje y los subtítulos solo existen en el vídeo final');
+  const issues = r.json.inspection.issues as Array<{ scene: number; kind: string }>;
+  assert.ok(!issues.some((i) => i.scene === 0 && i.kind === 'off_topic'), 'off_topic de una escena aprobada en la preflight no se repite');
+  assert.ok(issues.some((i) => i.scene === 0 && i.kind === 'character_blocks'), 'la composición sí se juzga');
+  assert.ok(issues.some((i) => i.scene === 1 && i.kind === 'off_topic'), 'una escena no aprobada conserva todo');
+  assert.equal(r.json.inspection.evidence.framesChecked, 2);
+});
+
+test('preflight previa sin ninguna llamada de IA válida: usedAi sigue en false', async () => {
+  setAgentLlmForTests({ available: () => true, vision: () => true, async json() { return null; } });
+  const job = makeJob();
+  (job.result as Record<string, unknown>).preflight = { scenes: [{ scene: 0, ok: true, reasons: [], score: 100, visionChecked: true }], retried: [], usedAi: true };
+  const { post } = await setup(job);
+  const r = await post('J1');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.inspection.usedAi, false);
 });

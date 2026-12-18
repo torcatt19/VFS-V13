@@ -78,7 +78,7 @@ export interface InspectInput {
   /** Avisos que se copian a evidence.notes (p. ej. escenas cuyo clip no se pudo medir). */
   notes?: string[];
   trace?: AgentTrace;
-  /** Escenas ya verificadas con visión en la preflight (antes de exportar): no se vuelven a enviar a la visión; su puntuación cuenta en la media. */
+  /** Escenas que la preflight (sobre el medio SIN personaje ni subtítulos) ya aprobó: sus fotogramas finales SÍ se envían a visión (composición: personaje y texto), pero off_topic/black/static ya están comprobados y no se repiten. */
   priorVision?: Array<{ scene: number; score: number }>;
   /** Solo se usa con VF_INSPECTOR_TRANSCRIBE=on: devuelve el texto que dice la voz del vídeo final. */
   transcribe?: (videoPath: string) => Promise<string | undefined>;
@@ -152,7 +152,7 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
   const visionOn = env.VF_INSPECTOR_VISION !== 'off' && llm.vision();
   if (visionOn && input.scenes.length) {
     const prior = new Set((input.priorVision ?? []).map((p) => p.scene));
-    const picks = pickKeyframeTimes(input.scenes, MAX_FRAMES).filter((p) => !prior.has(p.scene));
+    const picks = pickKeyframeTimes(input.scenes, MAX_FRAMES);
     const cap = durationSec !== undefined ? Math.max(0, durationSec - 0.1) : Infinity;
     const images: LabeledImageInput[] = [];
     for (const p of picks) {
@@ -165,8 +165,8 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
       + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
       + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
       + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
-    const scores: number[] = (input.priorVision ?? []).filter((p) => Number.isInteger(p.scene) && p.scene >= 0 && p.scene < input.scenes.length && Number.isFinite(p.score)).map((p) => p.score);
-    if (scores.length) { usedAi = true; (evidence.notes ??= []).push(`visión: ${scores.length} escena(s) ya verificadas en la preflight, no se reenvían`); }
+    const scores: number[] = [];
+    if (prior.size) (evidence.notes ??= []).push(`visión: ${prior.size} escena(s) ya aprobadas en la preflight (tema, negro, estático); aquí solo se juzga la composición`);
     // El router acepta pocas imágenes por llamada (groq 2): lotes de 2, una llamada por lote (≤ 4 llamadas, 30 s cada una).
     for (let k = 0; k < images.length; k += BATCH) {
       const batch = images.slice(k, k + BATCH);
@@ -182,7 +182,7 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
       usedAi = true;
       meta.push(res.meta);
       evidence.framesChecked += frames.length;
-      for (const f of frames) { scores.push(f.score); issues.push(...f.issues); }
+      for (const f of frames) { scores.push(f.score); issues.push(...(prior.has(f.scene) ? f.issues.filter((i) => i.kind !== 'off_topic' && i.kind !== 'black' && i.kind !== 'static') : f.issues)); }
     }
     if (scores.length) visionMean = scores.reduce((x, y) => x + y, 0) / scores.length;
   }
