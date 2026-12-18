@@ -9,6 +9,7 @@ import type { RouteDeps } from './types.js';
 
 const TEXT = 'Nadie te cuenta esto sobre el ahorro. Primero, gasta menos de lo que ganas. Segundo, invierte cada mes sin falta. Tercero, revisa tus gastos hormiga cada semana. Sigue para más trucos.';
 const CAPS = { aiVideo: true, aiImage: true, stock: true, stickman: false };
+const capsRef = { ...CAPS };
 const INPUT = { text: TEXT, purpose: 'viral', platform: 'vertical' };
 const AUTH = { authorization: 'Bearer t' };
 const meta = { provider: 'fake', model: 'm', ms: 1, repaired: false };
@@ -40,11 +41,11 @@ function fakeLlm(opts: { director?: unknown | null; producer?: unknown | null })
 async function setup(textGenRemaining = 0) {
   const sent: Array<Record<string, unknown>> = [];
   const app = Fastify();
-  app.get('/v1/render/produce-local/capabilities', async () => ({ capabilities: { aiVideo: { available: CAPS.aiVideo }, aiImage: { available: CAPS.aiImage }, stock: { available: CAPS.stock }, stickman: { available: CAPS.stickman } } }));
+  app.get('/v1/render/produce-local/capabilities', async () => ({ capabilities: { aiVideo: { available: capsRef.aiVideo }, aiImage: { available: capsRef.aiImage }, stock: { available: capsRef.stock }, stickman: { available: capsRef.stickman } } }));
   app.post('/v1/render/produce-local', async (req) => { sent.push(req.body as Record<string, unknown>); return { ok: true, job: { id: `job${sent.length}` } }; });
   void textGenRemaining;
   const deps = {
-    ctx: { config: { cloudflareAi: { accountId: '', apiToken: '', baseUrl: '', dailyTexts: 0 }, ffmpegBin: 'ffmpeg' }, jobStore: { get: () => undefined }, toolRunner: { pick: () => null }, aiEngine: {} },
+    ctx: { config: { cloudflareAi: { accountId: '', apiToken: '', baseUrl: '', dailyTexts: 0 }, ffmpegBin: 'ffmpeg' }, jobStore: { get: (id: string) => (id.startsWith('job') ? { licenseId: 'L1', status: 'failed', error: 'boom' } : undefined) }, toolRunner: { pick: () => null }, aiEngine: {} },
     requireLicense: () => ({ licenseId: 'L1' }),
     requireAdmin: () => true,
     readIdempotencyKey: () => undefined,
@@ -60,6 +61,7 @@ async function setup(textGenRemaining = 0) {
 
 const savedEnv = process.env.VF_AGENTS;
 afterEach(() => {
+  Object.assign(capsRef, CAPS);
   setAgentLlmForTests(null);
   if (savedEnv === undefined) delete process.env.VF_AGENTS; else process.env.VF_AGENTS = savedEnv;
 });
@@ -123,7 +125,7 @@ test('Director responde y Productor null: agentsRun ai/rules, el job se crea y l
   assert.equal(sent[0].audioMix, undefined);
   assert.equal((sent[0].sceneStyle as unknown[]).length, n);
   const notes = r.json.agents as Array<{ agent: string; text: string }>;
-  assert.match(notes.find((a) => a.agent === 'productor')!.text, /Productor: reglas \(sin cupo\)/);
+  assert.match(notes.find((a) => a.agent === 'productor')!.text, /Productor: reglas \(sin respuesta de IA\)/);
   await app.close();
 });
 
@@ -152,5 +154,64 @@ test('sceneOverrides en la escena 1 se conserva aunque el Director proponga otra
   const media = sent[0].sceneMedia as Array<{ kind: string }>;
   assert.equal(media[1].kind, 'text');
   assert.equal(media[0].kind, 'ai_image');
+  await app.close();
+});
+
+test('el Productor decide solo audio: visualMood intacto y musicMood puesto', async () => {
+  const n = sceneCount();
+  setAgentLlmForTests(fakeLlm({ director: dirRaw(n), producer: prodRaw(n) }).llm);
+  const { app, sent, post } = await setup();
+  await post('/v1/director/produce', INPUT);
+  const expected = buildBrief(INPUT as never, CAPS, 1).body;
+  const b = sent[0] as Record<string, any>;
+  assert.equal(b.visualMood, expected.visualMood);
+  assert.equal(b.musicMood, 'cinematic');
+  await app.close();
+});
+
+test('retry no vuelve a llamar al Productor y reutiliza su mezcla', async () => {
+  const n = sceneCount();
+  const { llm, calls } = fakeLlm({ director: dirRaw(n), producer: prodRaw(n) });
+  setAgentLlmForTests(llm);
+  const { app, sent, post } = await setup();
+  await post('/v1/director/produce', INPUT);
+  assert.equal(calls.producer, 1);
+  const r = await post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(calls.producer, 1, 'sin segunda llamada del Productor');
+  assert.deepEqual((sent[1] as Record<string, any>).audioMix, { loudnessTarget: -14, musicDuckDb: -6 });
+  await app.close();
+});
+
+test('retry reutiliza el plan del Director si las rutas permitidas no cambian, y lo vuelve a pedir si cambian', async () => {
+  const n = sceneCount();
+  // Sin IA de vídeo/imagen: el intento 1 y el 2 permiten solo archivo y texto -> misma clave.
+  Object.assign(capsRef, { aiVideo: false, aiImage: false });
+  const same = fakeLlm({ director: dirRaw(n), producer: prodRaw(n) });
+  setAgentLlmForTests(same.llm);
+  let t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(same.calls.director, 1, 'misma clave: plan reutilizado');
+  await t.app.close();
+
+  Object.assign(capsRef, CAPS);
+  const diff = fakeLlm({ director: dirRaw(n), producer: prodRaw(n) });
+  setAgentLlmForTests(diff.llm);
+  t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(diff.calls.director, 2, 'clave distinta: nueva llamada');
+  await t.app.close();
+});
+
+test('intento 3 (solo tarjetas): no se llama al Director', async () => {
+  const n = sceneCount();
+  Object.assign(capsRef, { aiVideo: false, aiImage: false, stock: false });
+  const { llm, calls } = fakeLlm({ director: dirRaw(n), producer: prodRaw(n) });
+  setAgentLlmForTests(llm);
+  const { app, post } = await setup();
+  await post('/v1/director/produce', INPUT);
+  assert.equal(calls.director, 0);
   await app.close();
 });

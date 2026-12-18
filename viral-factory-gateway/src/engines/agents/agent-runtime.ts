@@ -12,11 +12,11 @@ const cache = new WeakMap<object, AgentLlm>();
 let override: AgentLlm | null = null;
 
 /** Cliente de IA de los agentes (memoizado por contexto). Sin credenciales devuelve uno que responde null (= reglas). */
-export function getAgentLlm(deps: RouteDeps): AgentLlm {
+export function getAgentLlm(deps: RouteDeps, textGen?: CloudflareTextGenerator | null): AgentLlm {
   if (override) return override;
   let llm = cache.get(deps.ctx);
   if (!llm) {
-    llm = createAgentLlm({ textGen: CloudflareTextGenerator.fromConfig(deps.ctx.config.cloudflareAi), router: deps.ctx.aiEngine });
+    llm = createAgentLlm({ textGen: (textGen === undefined ? CloudflareTextGenerator.fromConfig(deps.ctx.config.cloudflareAi) : textGen) ?? undefined, router: deps.ctx.aiEngine });
     cache.set(deps.ctx, llm);
   }
   return llm;
@@ -69,8 +69,8 @@ export function applyProducerMix(body: Body, mix: ProductionMix, input: Director
   }
   const musicOn = out.music !== 'none';
   if (musicOn) {
-    // La pista de música se elige por el estado de ánimo visual: solo se toca si la persona no eligió uno.
-    if (mix.music && MOODS.includes(mix.music) && (!input.visualMood || input.visualMood === 'auto')) out.visualMood = mix.music;
+    // La pista se elige con musicMood (campo propio): visualMood, que tiñe las imágenes, no se toca.
+    if (mix.music && MOODS.includes(mix.music)) out.musicMood = mix.music;
     if (mix.musicVolume !== undefined) out.musicVolume = mix.musicVolume;
   }
   out.audioMix = { ...mix.audioMix };
@@ -90,11 +90,15 @@ export interface AgentsOutcome {
   routeKey: string;
   agentsRun: AgentsRun;
   notes: { director?: string; productor?: string };
+  /** undefined = el Productor no se llamó; null = se llamó y cayó a reglas. */
+  mix?: ProductionMix | null;
 }
 
 export async function runAgents(a: {
   llm: AgentLlm; licenseId: string; input: DirectorInput; brief: Brief; rawCaps: LadderCapabilities; attempt: number;
   radarBlock: string; cachedPlan?: DirectorPlanV2 | null;
+  /** Mezcla ya decidida en un intento anterior (null = ya cayó a reglas): no se vuelve a llamar al Productor. */
+  cachedMix?: ProductionMix | null;
 }): Promise<AgentsOutcome> {
   const { llm, licenseId, input, brief, rawCaps, attempt } = a;
   const routeKey = routeKeyFor(rawCaps, attempt);
@@ -111,7 +115,9 @@ export async function runAgents(a: {
 
   // Director
   let plan: DirectorPlanV2 | null = a.cachedPlan && a.cachedPlan.scenes.length === n ? a.cachedPlan : null;
-  if (!plan) {
+  // Intento 3 (sin IA ni archivo): solo tarjetas; no vale la pena gastar una llamada del Director.
+  const textOnly = routeKey === '000';
+  if (!plan && !textOnly) {
     say({ licenseId, agent: 'director', stage: 'director', state: 'working', text: 'Planificando cada escena' });
     try {
       plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), caps: rawCaps, attempt, radarBlock: a.radarBlock, character: !!input.character, trace: trace('director') });
@@ -133,17 +139,19 @@ export async function runAgents(a: {
   // Productor
   say({ licenseId, agent: 'producer', stage: 'producer', state: 'working', text: 'Eligiendo voz, música y mezcla' });
   let mix: ProductionMix | null = null;
-  try {
+  const reuseMix = a.cachedMix !== undefined;
+  if (reuseMix) mix = a.cachedMix ?? null;
+  else try {
     mix = await runProducerAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), userLocked: lockedFromInput(input, body), voices: Object.values(VOICE_IDS), musicMoods: MOODS, character: !!input.character, trace: trace('producer') });
   } catch { mix = null; }
   if (mix && mix.source === 'ai') {
     agentsRun.producer = 'ai';
     body = applyProducerMix(body, mix, input);
-    notes.productor = `Mezcla por IA${mix.meta ? ` (${mix.meta.provider})` : ''}: volumen de música ${mix.musicVolume ?? 0.16}, sonoridad ${mix.audioMix.loudnessTarget} LUFS, efectos por escena.`;
+    notes.productor = `Mezcla por IA${mix.meta ? ` (${mix.meta.provider})` : ''}: subtítulos ${String((body as Body).subtitleStyle)}, música ${mix.music ?? 'automática'}, volumen de música ${mix.musicVolume ?? 0.16}, sonoridad ${mix.audioMix.loudnessTarget} LUFS, efectos por escena.`;
   } else {
-    notes.productor = 'Productor: reglas (sin cupo).';
-    say({ licenseId, agent: 'producer', stage: 'producer', state: 'rules', text: 'Productor: reglas (sin cupo)' });
+    notes.productor = 'Productor: reglas (sin respuesta de IA).';
+    say({ licenseId, agent: 'producer', stage: 'producer', state: 'rules', text: 'Productor: reglas (sin respuesta de IA)' });
   }
   say({ licenseId, stage: 'producer', state: 'done', text: `agentsRun: director=${agentsRun.director}, producer=${agentsRun.producer}` });
-  return { body: body as Brief['body'], plan, routeKey, agentsRun, notes };
+  return { body: body as Brief['body'], plan, routeKey, agentsRun, notes, mix };
 }
