@@ -275,3 +275,43 @@ test('revertSuggestions: al apagar los agentes se vacían solo las escenas aún 
   const today = buildProduceLocalBody({ ...st, sceneMedia: buildSceneMedia(start) });
   assert.deepEqual(buildProduceLocalBody({ ...st, sceneMedia: buildSceneMedia([back[0], back[1], emptyEdit()]) }), today);
 });
+
+import { applyInspectionToEdits } from './createVideoView.ts';
+import type { SceneEdit } from './createVideoView.ts';
+
+const ed = (source: SceneEdit['source'], extra: Partial<SceneEdit> = {}): SceneEdit => ({ source, ...extra });
+const iss = (scene: number, fix: 'change_route' | 'new_prompt' | 'bump_variant' | 'move_character' | 'none') => ({ scene, fix, detail: `d${scene}` });
+
+test('applyInspectionToEdits: change_route baja a la siguiente fuente mas barata', () => {
+  const r = applyInspectionToEdits([ed('ai'), ed('ai_image'), ed('auto'), ed('stock'), ed('stickman')], [0, 1, 2, 3, 4].map((i) => iss(i, 'change_route')));
+  assert.deepEqual(r.edits.map((e) => e.source), ['ai_image', 'stock', 'stock', 'text', 'text']);
+  assert.deepEqual(r.changed, [0, 1, 2, 3, 4]);
+});
+
+test('applyInspectionToEdits: bump_variant y new_prompt suben la variante (maximo 5) y no mutan la entrada', () => {
+  const input = [ed('stock'), ed('ai', { variant: 5 })];
+  const r = applyInspectionToEdits(input, [iss(0, 'bump_variant'), iss(1, 'new_prompt')]);
+  assert.equal(r.edits[0].variant, 1);
+  assert.equal(r.edits[1].variant, 5);
+  assert.equal(input[0].variant, undefined);
+});
+
+test('applyInspectionToEdits: move_character, scene -1, fuera de rango y fuentes sin cambio solo dejan nota', () => {
+  const r = applyInspectionToEdits([ed('text'), ed('upload', { uploadUrl: 'u', uploadKind: 'image' })], [iss(0, 'move_character'), iss(-1, 'change_route'), iss(9, 'bump_variant'), iss(1, 'change_route'), iss(0, 'none')]);
+  assert.deepEqual(r.edits.map((e) => e.source), ['text', 'upload']);
+  assert.deepEqual(r.changed, []);
+  assert.ok(r.notes.some((n) => /personaje/i.test(n)));
+  assert.ok(r.notes.length >= 1);
+});
+
+test('applyInspectionToEdits: una escena con dos avisos iguales cambia una sola vez', () => {
+  const r = applyInspectionToEdits([ed('ai')], [iss(0, 'change_route'), iss(0, 'change_route')]);
+  assert.equal(r.edits[0].source, 'ai_image');
+});
+
+test('buildSceneMedia envia la variante de las fuentes que la admiten', () => {
+  const m = buildSceneMedia([ed('stock', { variant: 2 }), ed('ai', { variant: 1 }), ed('text', { variant: 3 })]);
+  assert.equal(m?.[0]?.variant, 2);
+  assert.equal(m?.[1]?.variant, 1);
+  assert.equal(m?.[2], null);
+});

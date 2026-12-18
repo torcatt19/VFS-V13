@@ -16,9 +16,11 @@ export interface SharedCreatePrefs {
   aspect: CreateAspect;
   /** Los agentes IA (Director, Productor, Inspector) mejoran el vídeo; apagado = reglas de siempre. */
   useAgents: boolean;
+  /** Si el Inspector halla problemas corregibles, rehacer el vídeo solo con esas correcciones (una vez, modo fácil). */
+  autoFix: boolean;
 }
 
-export const DEFAULT_SHARED_PREFS: SharedCreatePrefs = { ...DEFAULT_SCRIPT_PREFS, useAgents: true };
+export const DEFAULT_SHARED_PREFS: SharedCreatePrefs = { ...DEFAULT_SCRIPT_PREFS, useAgents: true, autoFix: true };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -29,11 +31,13 @@ const defaultTarget = (): EventTarget | undefined => (typeof window !== 'undefin
 export function parseSharedCreatePrefs(raw: string | null | undefined): SharedCreatePrefs {
   const base = parseScriptPrefs(raw);
   let useAgents = DEFAULT_SHARED_PREFS.useAgents;
+  let autoFix = DEFAULT_SHARED_PREFS.autoFix;
   try {
     const o = raw ? JSON.parse(raw) : null;
     if (o && typeof o === 'object' && typeof (o as Record<string, unknown>).useAgents === 'boolean') useAgents = (o as { useAgents: boolean }).useAgents;
+    if (o && typeof o === 'object' && typeof (o as Record<string, unknown>).autoFix === 'boolean') autoFix = (o as { autoFix: boolean }).autoFix;
   } catch { /* parseScriptPrefs ya devolvió los defectos */ }
-  return { ...base, useAgents };
+  return { ...base, useAgents, autoFix };
 }
 
 export function loadSharedCreatePrefs(storage: StorageLike | undefined = defaultStorage()): SharedCreatePrefs {

@@ -4,6 +4,7 @@ import { EnginesCatalogPanel } from './resources/EnginesCatalogPanel.tsx';
 import { EasyCreatePanel } from './EasyCreatePanel.tsx';
 import { ScenePlanEditor } from './ScenePlanEditor.tsx';
 import { GatewayVideo } from './resources/GatewayVideo.tsx';
+import { TeamReport, useJobInspection } from './TeamReport.tsx';
 import { cancelRenderJobM4, checkGatewayHealth, loadGatewayConfig, saveGatewayConfig, uploadLocalMediaM3, type GatewayConfig } from '../studio/gatewayClient.ts';
 import {
   fetchVideoObjectUrl,
@@ -28,6 +29,7 @@ import {
   mergeAgentPlan,
   revertSuggestions,
   buildProduceLocalBody,
+  applyInspectionToEdits,
   buildSceneMedia,
   stillSuggested,
   SCRIPT_MOODS,
@@ -113,6 +115,9 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [planError, setPlanError] = useState<string | null>(null);
   const [edits, setEdits] = useState<SceneEdit[]>([]);
   const [useAgents, setUseAgents] = useState(prefs0.current.useAgents);
+  // Informe del equipo: «Corregir con el Inspector» solo ajusta las escenas; rehacer (y gastar) lo decide la persona con «Producir».
+  const [fixNote, setFixNote] = useState<string | null>(null);
+  const [fixApplied, setFixApplied] = useState(false);
   // Los subtítulos cuentan como «fijados» solo si la persona los eligió (guardados a propósito).
   const [subLocked, setSubLocked] = useState(() => hasSavedPref('subStyle'));
   // Lo que sugirieron el Director y el Productor para el guion actual (null = nada: el Modo IA sigue como siempre).
@@ -389,6 +394,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
     if (!submitCheck.ok) return;
     if (!intentKey.current) intentKey.current = `guion_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     scriptRef.current = true;
+    setFixApplied(false); setFixNote(null);
     setPhase('running');
     setMessage(null);
     setJob(null);
@@ -467,6 +473,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   function reset() {
     if (pollTimer.current) clearTimeout(pollTimer.current);
     intentKey.current = null;
+    setFixApplied(false); setFixNote(null);
     setPhase('form');
     setJob(null);
     setMessage(null);
@@ -537,6 +544,24 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
 
   const outputUrl = resolveOutputUrl(cfgRef.current, job?.outputUrl);
   const busy = phase === 'running';
+  const inspected = useJobInspection(() => cfgRef.current, scriptMode && phase === 'done' && job?.status === 'completed' ? job.id : null);
+
+  function fixWithInspector() {
+    const issues = inspected.inspection?.issues ?? [];
+    if (planScenes.length === 0 || planScenes.length !== edits.length) {
+      setFixNote('Para aplicar las correcciones abre «Plan de escenas» con este guion y vuelve a pulsar el botón.');
+      return;
+    }
+    const r = applyInspectionToEdits(edits, issues);
+    setEdits(r.edits);
+    intentKey.current = null;
+    if (r.changed.length === 0) {
+      setFixNote(r.notes.length ? r.notes.join(' ') : 'No hay nada que pueda corregir yo solo en las escenas.');
+      return;
+    }
+    setFixApplied(true);
+    setFixNote(`Listo: pulsa Producir para rehacer el vídeo con las correcciones (escenas ${r.changed.map((i) => i + 1).join(', ')}).${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`);
+  }
   const aiChoices = choices.filter((c) => c.type === 'ai');
   const draftChoice = choices.find((c) => c.type === 'draft');
 
@@ -837,6 +862,11 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   ))}
                 </ul>
               )}
+              {scriptMode && (
+                <TeamReport
+                  job={{ character: job?.result?.character, inspection: inspected.inspection, inspectionStatus: inspected.status }}
+                  onFix={fixWithInspector} autoFix={false} fixNote={fixNote} />
+              )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={chip(false)} onClick={() => void download()}>
                   <Download className="w-4 h-4 inline mr-1" aria-hidden />
@@ -867,7 +897,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
           <footer className="shrink-0 border-t border-white/10 p-3 flex items-center gap-3">
             <button
               type="button"
-              disabled={!submitCheck.ok || busy || phase === 'done'}
+              disabled={!submitCheck.ok || busy || (phase === 'done' && !fixApplied)}
               onClick={() => void generate()}
               className="flex-1 min-h-12 rounded-lg bg-vf-accent disabled:bg-white/10 disabled:text-vf-faint text-vf-on-accent text-base font-semibold cursor-pointer disabled:cursor-not-allowed"
             >

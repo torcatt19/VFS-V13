@@ -197,6 +197,8 @@ export interface SceneEdit {
   query?: string;
   /** ai / ai_image / auto: descripcion visual (vacio = se usa el texto de la escena). */
   prompt?: string;
+  /** «Otra toma» (0-5): el Inspector o la persona piden otra versión de esta escena. */
+  variant?: number;
 }
 
 export const SOURCE_LABELS: Record<SceneSource, string> = {
@@ -218,18 +220,53 @@ export function resizeEdits(prev: SceneEdit[], count: number): SceneEdit[] {
   return Array.from({ length: count }, (_, i) => prev[i] ?? emptyEdit());
 }
 
-export type SceneMediaItem = { kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; prompt?: string; generated?: boolean } | null;
+export type SceneMediaItem = { kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; prompt?: string; generated?: boolean; variant?: number } | null;
 
 /** Convierte lo elegido en el cuerpo de la API. Una subida a medias (sin archivo) cuenta como "solo texto". */
 export function buildSceneMedia(edits: SceneEdit[]): SceneMediaItem[] | undefined {
   const items: SceneMediaItem[] = edits.map((e) => {
     if (e.source === 'upload') return e.uploadUrl && e.uploadKind ? { kind: e.uploadKind, url: e.uploadUrl, ...(e.generated && e.uploadKind === 'video' ? { generated: true } : {}) } : null;
-    if (e.source === 'stock') return { kind: 'stock', query: e.query?.trim() || undefined };
-    if (e.source === 'ai' || e.source === 'ai_image' || e.source === 'auto') return { kind: e.source, prompt: e.prompt?.trim() || undefined };
+    const v = e.variant && e.variant > 0 ? { variant: Math.min(5, Math.floor(e.variant)) } : {};
+    if (e.source === 'stock') return { kind: 'stock', query: e.query?.trim() || undefined, ...v };
+    if (e.source === 'ai' || e.source === 'ai_image' || e.source === 'auto') return { kind: e.source, prompt: e.prompt?.trim() || undefined, ...v };
     if (e.source === 'stickman') return { kind: 'stickman' };
     return null;
   });
   return items.some((x) => x !== null) ? items : undefined;
+}
+
+const CHEAPER_SOURCE: Partial<Record<SceneSource, SceneSource>> = { ai: 'ai_image', ai_image: 'stock', auto: 'stock', stock: 'text', stickman: 'text' };
+
+/** Modo IA, «Corregir con el Inspector»: aplica los problemas a las ediciones de escena (sin llamar a la red ni gastar créditos).
+ *  change_route → la siguiente fuente más barata; bump_variant/new_prompt → «otra toma» (+1, máx. 5); move_character → solo nota;
+ *  escena -1 o fuera de rango → se ignora. Una escena cambia a lo sumo una vez por tipo de arreglo. */
+export function applyInspectionToEdits(edits: SceneEdit[], issues: Array<{ scene: number; fix: string; detail?: string }>): { edits: SceneEdit[]; changed: number[]; notes: string[] } {
+  const out = edits.map((e) => ({ ...e }));
+  const changed = new Set<number>();
+  const done = new Set<string>();
+  const notes: string[] = [];
+  for (const it of issues) {
+    const i = it.scene;
+    if (!Number.isInteger(i) || i < 0 || i >= out.length || it.fix === 'none') continue;
+    const key = `${i}:${it.fix === 'new_prompt' ? 'bump_variant' : it.fix}`;
+    if (done.has(key)) continue;
+    done.add(key);
+    const e = out[i];
+    if (it.fix === 'move_character') { notes.push(`Escena ${i + 1}: el personaje estorbaba; en el Modo IA muévelo o quítalo en el selector de personaje.`); continue; }
+    if (it.fix === 'change_route') {
+      const next = CHEAPER_SOURCE[e.source];
+      if (!next) { notes.push(`Escena ${i + 1}: ya usa la opción más simple (${SOURCE_LABELS[e.source]}); cámbiala tú si no te convence.`); continue; }
+      out[i] = { ...e, source: next };
+      changed.add(i);
+    } else if (it.fix === 'bump_variant' || it.fix === 'new_prompt') {
+      if (e.source === 'text' || e.source === 'upload' || e.source === 'stickman') { notes.push(`Escena ${i + 1}: «${SOURCE_LABELS[e.source]}» no admite otra toma.`); continue; }
+      const v = Math.min(5, (e.variant ?? 0) + 1);
+      if (v === (e.variant ?? 0)) continue;
+      out[i] = { ...e, variant: v };
+      changed.add(i);
+    }
+  }
+  return { edits: out, changed: [...changed].sort((a, b) => a - b), notes };
 }
 
 /** Modo fácil: solo las escenas que la persona tocó (`touched[i]`) viajan como ajuste; el resto es null = «el Director decide».

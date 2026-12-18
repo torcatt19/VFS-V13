@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SHARED_PREFS, PREFS_CHANGED_EVENT, SHARED_PREFS_KEY, loadSharedCreatePrefs, parseSharedCreatePrefs, saveSharedCreatePrefs } from './sharedCreatePrefs.ts';
+import { DEFAULT_SHARED_PREFS, PREFS_CHANGED_EVENT, patchSharedCreatePrefs, SHARED_PREFS_KEY, loadSharedCreatePrefs, parseSharedCreatePrefs, saveSharedCreatePrefs } from './sharedCreatePrefs.ts';
 
 const memory = (initial?: string) => {
   const m = new Map<string, string>(initial === undefined ? [] : [[SHARED_PREFS_KEY, initial]]);
@@ -8,7 +8,7 @@ const memory = (initial?: string) => {
 };
 
 test('los valores por defecto son los de Modo IA más useAgents = true', () => {
-  assert.deepEqual(DEFAULT_SHARED_PREFS, { subStyle: 'hormozi', mood: 'auto', withMusic: true, withVoice: false, cta: '', handle: '', aspect: '9:16', useAgents: true });
+  assert.deepEqual(DEFAULT_SHARED_PREFS, { subStyle: 'hormozi', mood: 'auto', withMusic: true, withVoice: false, cta: '', handle: '', aspect: '9:16', useAgents: true, autoFix: true });
   assert.deepEqual(loadSharedCreatePrefs(memory()), DEFAULT_SHARED_PREFS);
 });
 
@@ -84,4 +84,14 @@ test('hasSavedPref(subStyle): true con un texto guardado (también hormozi), fal
   assert.equal(hasSavedPref('subStyle', memory(JSON.stringify({ subStyle: '' }))), false);
   assert.equal(hasSavedPref('subStyle', memory(JSON.stringify({ subStyle: true }))), false);
   assert.equal(hasSavedPref('withMusic', memory(JSON.stringify({ withMusic: 'x' }))), false);
+});
+
+test('autoFix: defecto true, se respeta false y se guarda con un parche sin tocar lo demas', () => {
+  assert.equal(parseSharedCreatePrefs(JSON.stringify({ subStyle: 'cinema' })).autoFix, true);
+  assert.equal(parseSharedCreatePrefs(JSON.stringify({ autoFix: false })).autoFix, false);
+  assert.equal(parseSharedCreatePrefs(JSON.stringify({ autoFix: 'no' })).autoFix, true);
+  const store = memory(JSON.stringify({ mood: 'auto' }));
+  const full = patchSharedCreatePrefs({ autoFix: false }, store, new EventTarget());
+  assert.equal(full.autoFix, false);
+  assert.deepEqual(JSON.parse(store.getItem(SHARED_PREFS_KEY) as string), { mood: 'auto', autoFix: false });
 });
