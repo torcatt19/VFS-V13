@@ -60,6 +60,8 @@ export interface ExportProjectPayload {
   characterOverlays?: CharacterOverlaySpec[];
   /** Mezcla decidida por el Productor (ya validada en la ruta). */
   audioMix?: { loudnessTarget?: number; musicDuckDb?: number };
+  /** 'social_pro' = encuadre vertical nativo (cover) en el render local. Ausente = como siempre. */
+  finishPreset?: 'social_pro';
   scenes: ExportSceneInput[];
 }
 
