@@ -336,3 +336,23 @@ test('isScriptInstructionsError: solo el 422 script_has_instructions', () => {
   assert.equal(isScriptInstructionsError(new Error('x')), false);
   assert.equal(isScriptInstructionsError(null), false);
 });
+
+test('buildProduceLocalBody: finishPreset social_pro solo con socialFinish activado y 9:16; apagado = cuerpo idéntico', async () => {
+  const { buildProduceLocalBody } = await import('./createVideoView.ts');
+  const base = { script: 'Hola mundo. Segunda frase aquí.', aspect: '9:16' as const, subStyle: 'hormozi' as const, mood: 'auto' as const, withVoice: true, withMusic: true, cta: '', handle: '', sceneMedia: undefined, character: undefined };
+  const off = buildProduceLocalBody({ ...base, socialFinish: false });
+  assert.deepEqual(off, buildProduceLocalBody(base), 'apagado = idéntico al de siempre');
+  assert.ok(!('finishPreset' in off));
+  assert.equal(buildProduceLocalBody({ ...base, socialFinish: true }).finishPreset, 'social_pro');
+  assert.ok(!('finishPreset' in buildProduceLocalBody({ ...base, aspect: '16:9', socialFinish: true })), 'solo en 9:16');
+  const withAgents = buildProduceLocalBody({ ...base, socialFinish: true }, { sceneStyle: [{}], mix: { sfxByScene: [], audioMix: { loudnessTarget: -14, musicDuckDb: -6 }, source: 'rules' } as never });
+  assert.equal(withAgents.finishPreset, 'social_pro');
+});
+
+test('socialFinishFor: solo 9:16 con la preferencia activada', async () => {
+  const { socialFinishFor } = await import('./createVideoView.ts');
+  assert.equal(socialFinishFor(true, '9:16'), 'social_pro');
+  assert.equal(socialFinishFor(true, '16:9'), undefined);
+  assert.equal(socialFinishFor(false, '9:16'), undefined);
+  assert.equal(socialFinishFor(undefined, '9:16'), undefined);
+});

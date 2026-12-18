@@ -124,6 +124,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [polishError, setPolishError] = useState<string | null>(null);
   const [edits, setEdits] = useState<SceneEdit[]>([]);
   const [useAgents, setUseAgents] = useState(prefs0.current.useAgents);
+  const [socialFinish, setSocialFinish] = useState(prefs0.current.socialFinish);
   // Informe del equipo: «Corregir con el Inspector» solo ajusta las escenas; rehacer (y gastar) lo decide la persona con «Producir».
   const [fixNote, setFixNote] = useState<string | null>(null);
   const [fixApplied, setFixApplied] = useState(false);
@@ -443,7 +444,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
       const r = await submitProduceLocal(
         cfgRef.current,
         buildProduceLocalBody(
-          { script, aspect, subStyle, subLocked, mood, withVoice, withMusic, cta, handle, sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined, character: toRequestCharacter(readCharacterSelection()) },
+          { script, aspect, subStyle, subLocked, mood, withVoice, withMusic, socialFinish, cta, handle, sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined, character: toRequestCharacter(readCharacterSelection()) },
           fresh ? { sceneStyle: ad.plan.sceneStyle, mix: ad.plan.mix } : undefined
         ),
         intentKey.current
@@ -730,6 +731,10 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                     <input type="checkbox" checked={useAgents} onChange={(e) => { setUseAgents(e.target.checked); patchSharedCreatePrefs({ useAgents: e.target.checked }); }} disabled={busy} className="w-5 h-5 mt-0.5 accent-vf-accent" />
                     <span>Usar Director y Productor IA<span className="block text-xs text-vf-muted">Sugieren las escenas que dejes sin elegir y la voz, la música y la mezcla. Lo que elijas tú manda siempre.</span></span>
                   </label>
+                  <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
+                    <input type="checkbox" checked={socialFinish} onChange={(e) => { setSocialFinish(e.target.checked); patchSharedCreatePrefs({ socialFinish: e.target.checked }); }} disabled={busy} className="w-5 h-5 mt-0.5 accent-vf-accent" />
+                    <span>Acabado profesional para redes<span className="block text-xs text-vf-muted">Cortes más rápidos, subtítulos en la zona segura, audio a −14 LUFS y planos que llenan la pantalla. Solo en vertical 9:16.</span></span>
+                  </label>
                   <label className="flex items-center gap-3 min-h-11 text-sm cursor-pointer">
                     <input type="checkbox" checked={withMusic} onChange={(e) => setWithMusic(e.target.checked)} disabled={busy} className="w-5 h-5 accent-vf-accent" />
                     Música de fondo (sintética, sin derechos)
@@ -763,7 +768,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                     </div>
                   )}
                   {!planError && planScenes.length === 0 && <p className="text-sm text-vf-muted">Escribe tu guion y aquí aparecerán sus escenas.</p>}
-                  {planScenes.length > 0 && pendingRewrite && <p className="text-xs text-vf-muted">La IA pulirá este guion al producir (gancho, ritmo y cierre).</p>}
+                  {planScenes.length > 0 && pendingRewrite && <p className="text-xs text-vf-muted">Pulsa "Reescribir con IA" para pulir el guion (gancho, ritmo y cierre).</p>}
                   {planScenes.length > 0 && (
                     <ScenePlanEditor scenes={planScenes} edits={edits} onEdits={setEdits} script={script.trim()} aspect={aspect} mood={mood} disabled={busy} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current} onUploadingChange={setSceneUploading} suggested={agentsData ? stillSuggested(edits, agentsData.applied, agentsData.filled) : undefined} />
                   )}

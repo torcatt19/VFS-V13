@@ -435,6 +435,7 @@ export function parseScriptPrefs(raw: string | null | undefined): ScriptPrefs {
 
 export interface ProduceLocalState {
   script: string; aspect: CreateAspect; subStyle: ScriptSubtitleStyle; mood: ScriptMood; withVoice: boolean; withMusic: boolean;
+  /** «Acabado profesional para redes»: con 9:16 el cuerpo lleva finishPreset: 'social_pro'. Ausente/false = cuerpo de siempre. */ socialFinish?: boolean;
   cta: string; handle: string; /** La persona eligió los subtítulos a propósito (aunque sea el de por defecto): el Productor no los cambia. */ subLocked?: boolean; sceneMedia: SceneMediaItem[] | undefined; character: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' } | undefined;
 }
 export interface ProduceAgents { sceneStyle: AgentSceneStyle[]; mix: AgentsMix }
@@ -442,6 +443,11 @@ export interface ProduceAgents { sceneStyle: AgentSceneStyle[]; mix: AgentsMix }
 const BODY_SUBTITLES = ['hormozi', 'minimalist', 'gaming', 'cinema'];
 const BODY_MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
 const BODY_PROVIDERS = ['edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'];
+
+/** `social_pro` solo con la preferencia activada y formato vertical 9:16; si no, undefined (no se envía nada). */
+export function socialFinishFor(socialFinish: boolean | undefined, aspect: CreateAspect): 'social_pro' | undefined {
+  return socialFinish === true && aspect === '9:16' ? 'social_pro' : undefined;
+}
 
 /** Cuerpo de submitProduceLocal. Sin `agents` es exactamente el de siempre; con ellos solo AÑADE campos y respeta lo fijado por la persona. */
 export function buildProduceLocalBody(s: ProduceLocalState, agents?: ProduceAgents): ProduceLocalBody {
@@ -459,6 +465,8 @@ export function buildProduceLocalBody(s: ProduceLocalState, agents?: ProduceAgen
     sceneMedia: s.sceneMedia,
     character: s.character,
   };
+  const finish = socialFinishFor(s.socialFinish, s.aspect);
+  if (finish) body.finishPreset = finish;
   if (!agents) return body;
   const { mix } = agents;
   body.sceneStyle = agents.sceneStyle.map((st, i) => ({ ...st, ...(mix.sfxByScene[i] ? { sfx: mix.sfxByScene[i] } : {}) }));

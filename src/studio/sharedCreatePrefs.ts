@@ -18,9 +18,11 @@ export interface SharedCreatePrefs {
   useAgents: boolean;
   /** Si el Inspector halla problemas corregibles, rehacer el vídeo solo con esas correcciones (una vez, modo fácil). */
   autoFix: boolean;
+  /** «Acabado profesional para redes» (finishPreset social_pro): ritmo, subtítulos en zona segura y audio a −14 LUFS. Solo se aplica en 9:16. */
+  socialFinish: boolean;
 }
 
-export const DEFAULT_SHARED_PREFS: SharedCreatePrefs = { ...DEFAULT_SCRIPT_PREFS, useAgents: true, autoFix: true };
+export const DEFAULT_SHARED_PREFS: SharedCreatePrefs = { ...DEFAULT_SCRIPT_PREFS, useAgents: true, autoFix: true, socialFinish: true };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -32,12 +34,14 @@ export function parseSharedCreatePrefs(raw: string | null | undefined): SharedCr
   const base = parseScriptPrefs(raw);
   let useAgents = DEFAULT_SHARED_PREFS.useAgents;
   let autoFix = DEFAULT_SHARED_PREFS.autoFix;
+  let socialFinish = DEFAULT_SHARED_PREFS.socialFinish;
   try {
     const o = raw ? JSON.parse(raw) : null;
     if (o && typeof o === 'object' && typeof (o as Record<string, unknown>).useAgents === 'boolean') useAgents = (o as { useAgents: boolean }).useAgents;
     if (o && typeof o === 'object' && typeof (o as Record<string, unknown>).autoFix === 'boolean') autoFix = (o as { autoFix: boolean }).autoFix;
+    if (o && typeof o === 'object' && typeof (o as Record<string, unknown>).socialFinish === 'boolean') socialFinish = (o as { socialFinish: boolean }).socialFinish;
   } catch { /* parseScriptPrefs ya devolvió los defectos */ }
-  return { ...base, useAgents, autoFix };
+  return { ...base, useAgents, autoFix, socialFinish };
 }
 
 export function loadSharedCreatePrefs(storage: StorageLike | undefined = defaultStorage()): SharedCreatePrefs {

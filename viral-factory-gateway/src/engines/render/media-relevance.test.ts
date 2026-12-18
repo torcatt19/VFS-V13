@@ -55,3 +55,30 @@ test('rankCandidates ordena, descarta lo que no llega y usa las rutas como texto
   assert.equal(ranked[0].item.id, 'slug');
   assert.equal(ranked.find((r) => r.item.id === 'none')?.neutral, true);
 });
+
+test('relleno genérico (partículas, bokeh, overlay, fondo abstracto...) queda bajo el mínimo salvo que la escena lo pida', () => {
+  const kw = ['city', 'night'];
+  const fillers = [
+    'City night particles overlay', 'Golden bokeh lights city night', 'Abstract city night loop', 'Plexus network city night',
+    'Lens flare over city night', 'Light leak city night', 'City night background', 'Glitter sparkle city night', 'Dust texture city night', 'City night gradient',
+  ];
+  for (const title of fillers) {
+    const s = scoreCandidate({ title, url: '', width: 1080, height: 1920 }, kw, '9:16');
+    assert.ok(s < MIN_RELEVANCE, `${title} -> ${s}`);
+  }
+  // por la ruta de la URL también
+  assert.ok(scoreCandidate({ url: 'https://www.pexels.com/video/golden-bokeh-particles-city-night-55/', width: 1080, height: 1920 }, kw, '9:16') < MIN_RELEVANCE);
+  // un recurso normal sigue puntuando alto
+  assert.equal(scoreCandidate({ title: 'City at night', url: '', width: 1080, height: 1920 }, kw, '9:16'), 100);
+  // la escena misma pide el relleno: no se penaliza
+  assert.ok(scoreCandidate({ title: 'Abstract particles', url: '', width: 1080, height: 1920 }, ['abstract', 'particles'], '9:16') >= MIN_RELEVANCE);
+  assert.ok(scoreCandidate({ title: 'Bokeh city night', url: '', width: 1080, height: 1920 }, ['bokeh', 'city'], '9:16') >= MIN_RELEVANCE);
+  // rankCandidates los descarta
+  const ranked = rankCandidates(
+    [{ id: 'fill', title: 'City night bokeh particles' }, { id: 'ok', title: 'City night street' }],
+    (i) => ({ title: i.title, width: 1080, height: 1920 }),
+    kw,
+    '9:16',
+  );
+  assert.deepEqual(ranked.map((r) => r.item.id), ['ok']);
+});

@@ -8,7 +8,7 @@ const memory = (initial?: string) => {
 };
 
 test('los valores por defecto son los de Modo IA más useAgents = true', () => {
-  assert.deepEqual(DEFAULT_SHARED_PREFS, { subStyle: 'hormozi', mood: 'auto', withMusic: true, withVoice: false, cta: '', handle: '', aspect: '9:16', useAgents: true, autoFix: true });
+  assert.deepEqual(DEFAULT_SHARED_PREFS, { subStyle: 'hormozi', mood: 'auto', withMusic: true, withVoice: false, cta: '', handle: '', aspect: '9:16', useAgents: true, autoFix: true, socialFinish: true });
   assert.deepEqual(loadSharedCreatePrefs(memory()), DEFAULT_SHARED_PREFS);
 });
 
@@ -94,4 +94,15 @@ test('autoFix: defecto true, se respeta false y se guarda con un parche sin toca
   const full = patchSharedCreatePrefs({ autoFix: false }, store, new EventTarget());
   assert.equal(full.autoFix, false);
   assert.deepEqual(JSON.parse(store.getItem(SHARED_PREFS_KEY) as string), { mood: 'auto', autoFix: false });
+});
+
+test('socialFinish: por defecto true; un false guardado se respeta; basura vuelve al defecto', () => {
+  assert.equal(DEFAULT_SHARED_PREFS.socialFinish, true);
+  assert.equal(parseSharedCreatePrefs(JSON.stringify({ socialFinish: false })).socialFinish, false);
+  assert.equal(parseSharedCreatePrefs(JSON.stringify({ socialFinish: 'no' })).socialFinish, true);
+  assert.equal(parseSharedCreatePrefs(JSON.stringify({ subStyle: 'cinema' })).socialFinish, true);
+  const store = memory();
+  const next = patchSharedCreatePrefs({ socialFinish: false }, store, new EventTarget());
+  assert.equal(next.socialFinish, false);
+  assert.equal(loadSharedCreatePrefs(store).socialFinish, false);
 });

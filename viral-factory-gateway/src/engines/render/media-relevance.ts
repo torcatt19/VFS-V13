@@ -37,6 +37,16 @@ the a an of in on at to for with from and or is are
 /** Palabras de una ruta o de un nombre de archivo que no describen la imagen. */
 const URL_NOISE = new Set(['video', 'videos', 'file', 'files', 'photo', 'photos', 'image', 'images', 'download', 'downloads', 'pexels', 'pixabay', 'coverr', 'mp4', 'webm', 'jpeg', 'jpg', 'png', 'webp', 'large', 'small', 'medium', 'tiny', 'preview', 'thumb', 'thumbnail', 'static', 'free', 'stock', 'https', 'http', 'www', 'assets', 'media', 'upload', 'uploads']);
 
+/**
+ * Palabras de relleno genérico del stock (partículas, bokeh, superposiciones, fondos abstractos...). No ilustran la frase de la escena:
+ * un recurso que las lleva en su texto queda bajo MIN_RELEVANCE salvo que la propia escena las pida.
+ */
+export const GENERIC_FILLER_WORDS: readonly string[] = ['particle', 'plexus', 'bokeh', 'overlay', 'background', 'flare', 'abstract', 'loop', 'texture', 'dust', 'glitter', 'sparkle', 'gradient'];
+const FILLER_PHRASES: ReadonlyArray<{ re: RegExp; word: string }> = [
+  { re: /\blight leaks?\b/, word: 'leak' },
+  { re: /\bsmoke overlays?\b/, word: 'overlay' },
+];
+
 const tokenize = (raw: string): string[] => normalizeVisualTerm(raw).split(/[\s-]+/).filter(Boolean);
 const stem = (w: string): string => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w);
 
@@ -84,6 +94,14 @@ function candidateTokens(c: RelevanceCandidate): Set<string> {
   return new Set(toks.filter((t) => t.length >= 2).map(stem));
 }
 
+/** Palabras de relleno genérico presentes en el texto del recurso (singular). */
+function fillerHits(c: RelevanceCandidate, tokens: Set<string>): string[] {
+  const hits = GENERIC_FILLER_WORDS.map(stem).filter((f) => tokens.has(f));
+  const text = [c.title, c.alt, ...(c.tags ?? []), ...[c.url, ...(c.urls ?? [])].flatMap((u) => urlSlugWords(u))].filter(Boolean).join(' ').toLowerCase();
+  for (const p of FILLER_PHRASES) if (p.re.test(text) && !hits.includes(p.word)) hits.push(p.word);
+  return hits;
+}
+
 function keywordFraction(tokens: Set<string>, kw: string[]): number {
   if (!kw.length) return 0;
   let hit = 0;
@@ -122,6 +140,11 @@ export function scoreCandidateDetailed(c: RelevanceCandidate, kw: string[], aspe
   const resolution = resolutionFit(c.width, c.height);
   let score = Math.round(keyword * 60 + orientation * 25 + resolution * 15);
   if (!neutral && keyword === 0) score = Math.min(score, MIN_RELEVANCE - 1);
+  // Relleno genérico (partículas, bokeh, overlay...): nunca pertinente, salvo que la escena lo pida con esas mismas palabras.
+  if (!neutral) {
+    const asked = new Set(kw.map(stem));
+    if (fillerHits(c, tokens).some((f) => !asked.has(f))) score = Math.min(score, MIN_RELEVANCE - 1);
+  }
   return { score: Math.max(0, Math.min(100, score)), keyword, orientation, resolution, neutral };
 }
 

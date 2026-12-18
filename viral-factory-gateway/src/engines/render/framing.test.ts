@@ -33,8 +33,16 @@ test('chooseFraming con social_pro', () => {
   assert.equal(chooseFraming(1920, 1080, 1080, 1920, 'image', false, P), 'cover');
   assert.equal(chooseFraming(1920, 1080, 1080, 1920, 'video', true, P), 'cover');
   assert.equal(chooseFraming(1000, 1000, 1080, 1920, 'video', false, P), 'cover');
-  // vertical en apaisado
-  assert.equal(chooseFraming(1080, 1920, 1920, 1080, 'video', false, P), 'cover');
+  // vertical o cuadrada en apaisado: NO se recorta al 31 % del alto; como siempre (blur / native)
+  assert.equal(chooseFraming(1080, 1920, 1920, 1080, 'video', false, P), 'blur');
+  assert.equal(chooseFraming(1000, 1000, 1920, 1080, 'image', false, P), 'blur');
+  assert.equal(chooseFraming(1080, 1920, 1920, 1080, 'video', false, P), chooseFraming(1080, 1920, 1920, 1080, 'video', false));
+  assert.equal(chooseFraming(1500, 1500, 1920, 1080, 'image', false, P), chooseFraming(1500, 1500, 1920, 1080, 'image', false));
+  assert.equal(chooseFraming(1080, 1350, 1920, 1080, 'image', false, P), 'blur');
+  assert.equal(chooseFraming(1920, 1080, 1920, 1080, 'video', false, P), 'native');
+  assert.equal(chooseFraming(1700, 1000, 1920, 1080, 'image', false, P), 'native'); // casi 16:9
+  assert.equal(chooseFraming(1600, 1200, 1920, 1080, 'image', false, P), 'cover'); // 4:3 apaisada: recorta ~25 %, no 69 %
+  assert.equal(chooseFraming(2400, 1000, 1920, 1080, 'image', false, P), 'cover'); // mas ancha que 16:9: sigue siendo cover
   // baja resolucion: cover ampliaria > 2.2x
   assert.equal(chooseFraming(480, 270, 1080, 1920, 'video', false, P), 'blur'); // 7x
   assert.equal(chooseFraming(640, 360, 1080, 1920, 'video', false, P), 'blur'); // 5.3x
@@ -140,4 +148,28 @@ test('args social_pro: unsharp solo cuando cover amplia > 1.8x (720p si, 1080p n
   assert.ok(!/unsharp/.test(mk(640, 360)) && /boxblur/.test(mk(640, 360)));
   // sin preset nunca hay unsharp
   assert.ok(!/unsharp/.test(graphOf(buildLocalFfmpegArgs({ ...mixedFramingParams(), inputFiles: [{ filePath: 'a.mp4', kind: 'video', durationSec: 3, kenBurns: true, caption: '', srcWidth: 1280, srcHeight: 720 }] }))));
+});
+
+test('FFmpeg real: cover_pan con una fuente de 1 s en una escena de 2 s mueve la ventana (primer y ultimo fotograma difieren)', (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('ffmpeg no disponible');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'framepan-'));
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '1', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', 'src.mp4'], { cwd: dir });
+    const args = buildLocalFfmpegArgs({
+      inputFiles: [{ filePath: 'src.mp4', kind: 'video', durationSec: 2, kenBurns: false, caption: '', srcWidth: 1920, srcHeight: 1080, srcDurationSec: 1 }],
+      musicVolume: 0.16, aspectRatio: '9:16', subtitleStyle: 'hormozi', watermarkHandle: '', preset: 'veryfast', outputPath: 'pan.mp4', finishPreset: P,
+    });
+    assert.match(graphOf(args), /crop=1080:1920:x='\(in_w-out_w\)\*\(0\.35\+0\.3\*t\//);
+    const r = spawnSync('ffmpeg', args, { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const frame = (ss: string): Buffer => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', ss, '-i', 'pan.mp4', '-frames:v', '1', '-vf', 'format=gray,scale=108:192', '-f', 'rawvideo', '-'], { cwd: dir, maxBuffer: 5_000_000 });
+    const first = frame('0.05');
+    const last = frame('1.90');
+    assert.equal(first.length, 108 * 192);
+    let diff = 0;
+    for (let i = 0; i < first.length; i++) diff += Math.abs(first[i] - last[i]);
+    assert.ok(diff / first.length > 3, `la ventana debe moverse: diferencia media ${(diff / first.length).toFixed(2)}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

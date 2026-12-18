@@ -18,8 +18,12 @@ export interface SubtitleBand {
   bottom: number;
 }
 
-/** Banda vertical donde caen los subtítulos ASS (9:16 → 70–90 % del alto; 16:9 → 74–94 %). */
-export function subtitleBandFor(width: number, height: number): SubtitleBand {
+/**
+ * Banda vertical donde caen los subtítulos ASS (9:16 → 70–90 % del alto; 16:9 → 74–94 %).
+ * Con `social_pro` los subtítulos van en la zona segura (línea base al 70 % del alto): banda 60–72 %.
+ */
+export function subtitleBandFor(width: number, height: number, preset?: 'social_pro'): SubtitleBand {
+  if (preset === 'social_pro') return { top: Math.round(height * 0.6), bottom: Math.round(height * 0.72) };
   const landscape = width > height;
   return landscape
     ? { top: Math.round(height * 0.74), bottom: Math.round(height * 0.94) }

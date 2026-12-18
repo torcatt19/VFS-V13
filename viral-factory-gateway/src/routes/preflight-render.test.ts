@@ -158,5 +158,9 @@ test('social_pro: con el plazo vencido el export no cambia y el inspector no emi
     const exporting = ev.filter((e) => e.stage === 'render' && e.state === 'working').pop();
     assert.ok(exporting);
     assert.deepEqual(ev.filter((e) => e.agent === 'inspector' && e.seq > exporting.seq), []);
+    // el aviso del plazo agotado sí sale (antes de «Exportando…»): la bandera de aborto ya no lo silencia
+    const timeoutMsg = ev.filter((e) => e.agent === 'inspector' && e.state === 'error' && /plazo agotado/i.test(String((e as { text?: string }).text)));
+    assert.equal(timeoutMsg.length, 1, JSON.stringify(ev.filter((e) => e.agent === 'inspector')));
+    assert.ok(timeoutMsg[0].seq < exporting.seq);
   } finally { delete process.env.VF_PREFLIGHT_DEADLINE_MS; setAgentLlmForTests(null); await app.close(); }
 });
