@@ -33,7 +33,10 @@ export function applyInspectionFixes(plan: DirectorPlanV2, issues: InspectionIss
     if (!Number.isInteger(i) || i < 0 || i >= scenes.length) continue;
     const s = scenes[i];
     switch (it.fix) {
-      case 'change_route': s.route = stepDown(s.route, caps); break;
+      case 'change_route':
+        s.route = stepDown(s.route, caps);
+        if (s.route === 'stock' && !s.stockQuery && s.visualPrompt) s.stockQuery = s.visualPrompt.slice(0, 80);
+        break;
       case 'bump_variant': bump(i); break;
       case 'move_character': s.characterBeat = 'none'; break;
       case 'new_prompt':

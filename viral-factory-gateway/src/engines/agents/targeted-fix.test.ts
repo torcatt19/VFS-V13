@@ -53,3 +53,11 @@ test('derivePlanFromMedia convierte sceneMedia en plan editable', () => {
   assert.equal(p.scenes[1].stockQuery, 'q');
   assert.equal(p.scenes[2].route, 'auto');
 });
+
+test('change_route a stock sin stockQuery usa visualPrompt (máx 80)', () => {
+  const out = applyInspectionFixes(plan(1, { stockQuery: '', visualPrompt: 'x'.repeat(200) }), [issue({})], ALL);
+  assert.equal(out.scenes[0].route, 'stock');
+  assert.equal(out.scenes[0].stockQuery, 'x'.repeat(80));
+  const keep = applyInspectionFixes(plan(1, { stockQuery: 'ahorro' }), [issue({})], ALL);
+  assert.equal(keep.scenes[0].stockQuery, 'ahorro');
+});

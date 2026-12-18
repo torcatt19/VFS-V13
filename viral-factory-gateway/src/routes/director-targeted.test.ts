@@ -32,14 +32,14 @@ function fakeLlm(withAi = true) {
 
 const failing = { passed: false, score: 40, usedAi: true, evidence: { framesChecked: 2 }, issues: [{ scene: 1, kind: 'artifact', severity: 'high', fix: 'change_route', detail: 'artefactos' }, { scene: 0, kind: 'static', severity: 'medium', fix: 'new_prompt', detail: 'estática' }] };
 
-async function setup(jobs: Record<string, unknown> = {}) {
+async function setup(jobs: Record<string, unknown> = {}, shared?: Record<string, any>) {
   const sent: Array<Record<string, any>> = [];
   const app = Fastify();
   app.get('/v1/render/produce-local/capabilities', async () => ({ capabilities: { aiVideo: { available: true }, aiImage: { available: true }, stock: { available: true }, stickman: { available: false } } }));
-  app.post('/v1/render/produce-local', async (req) => { sent.push(req.body as never); return { ok: true, job: { id: `job${sent.length}` } }; });
-  const store: Record<string, any> = { job1: { licenseId: 'L1', status: 'completed', result: {} }, ...jobs };
+  app.post('/v1/render/produce-local', async (req) => { sent.push(req.body as never); const id = `job${sent.length}`; if (!store[id]) store[id] = { licenseId: 'L1', status: 'completed', result: {} }; return { ok: true, job: { id } }; });
+  const store: Record<string, any> = shared ?? { job1: { licenseId: 'L1', status: 'completed', result: {} }, ...jobs };
   const deps = {
-    ctx: { config: { cloudflareAi: { accountId: '', apiToken: '', baseUrl: '', dailyTexts: 0 }, ffmpegBin: 'ffmpeg' }, jobStore: { get: (id: string) => store[id] }, toolRunner: { pick: () => null }, aiEngine: {} },
+    ctx: { config: { cloudflareAi: { accountId: '', apiToken: '', baseUrl: '', dailyTexts: 0 }, ffmpegBin: 'ffmpeg' }, jobStore: { get: (id: string) => store[id], update: (id: string, patch: Record<string, unknown>) => { Object.assign(store[id], patch); return store[id]; } }, toolRunner: { pick: () => null }, aiEngine: {} },
     requireLicense: () => ({ licenseId: 'L1' }), requireAdmin: () => true, readIdempotencyKey: () => undefined,
   } as unknown as RouteDeps;
   registerDirectorRoutes(app, deps);
@@ -141,3 +141,37 @@ test('sin plan guardado (reglas): se corrige un plan derivado del sceneMedia act
   assert.deepEqual(t.sent[1].sceneMedia.slice(1), t.sent[0].sceneMedia.slice(1), 'las demás escenas intactas');
   await t.app.close();
 });
+
+test('el conteo persiste en el trabajo: tras reiniciar (runs vacío, mismo jobStore) el segundo dirigido da 409 y no produce', async () => {
+  setAgentLlmForTests(fakeLlm().llm);
+  const t1 = await setup();
+  await t1.post('/v1/director/produce', INPUT);
+  t1.store.job1.result = { inspection: failing };
+  assert.equal((await t1.post('/v1/director/retry', { jobId: 'job1' })).status, 200);
+  assert.equal(t1.store.job1.result.targetedRetries, 1, 'conteo guardado en el trabajo origen');
+  assert.equal(t1.store.job2.result.targetedRetries, 1, 'y heredado por el trabajo nuevo');
+  await t1.app.close();
+  const t2 = await setup({}, t1.store); // «reinicio»: app nueva, sin runs
+  const r = await t2.post('/v1/director/retry', { jobId: 'job1', input: INPUT, attempt: 1 });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /ya se corrigió/);
+  assert.equal(t2.sent.length, 0, 'no se manda nada a producir (ni cobro)');
+  t2.store.job2.result = { inspection: failing, targetedRetries: 1 };
+  const r2 = await t2.post('/v1/director/retry', { jobId: 'job2', input: INPUT, attempt: 1 });
+  assert.equal(r2.status, 409);
+  await t2.app.close();
+});
+
+test('reintento dirigido tras reinicio no llama al Productor ni al Director', async () => {
+  const { llm, calls } = fakeLlm();
+  setAgentLlmForTests(llm);
+  const t = await setup();
+  t.store.job1.result = { inspection: failing };
+  const r = await t.post('/v1/director/retry', { jobId: 'job1', input: INPUT, attempt: 1 });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.targeted, true);
+  assert.deepEqual([calls.director, calls.producer], [0, 0]);
+  assert.equal(t.store.job1.result.targetedRetries, 1);
+  await t.app.close();
+});
+
