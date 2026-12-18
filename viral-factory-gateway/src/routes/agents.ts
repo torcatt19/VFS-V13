@@ -12,7 +12,7 @@ import { activityBus } from '../engines/agents/activity-bus.js';
 import { directorPlanToBody, runDirectorAgent, type DirectorPlanV2 } from '../engines/agents/director-agent.js';
 import { PlanCache, hashText } from '../engines/agents/plan-cache.js';
 import { rulesMix, runProducerAgent, type LockedMix, type ProductionMix } from '../engines/agents/producer-agent.js';
-import type { SceneStyle } from '../engines/agents/types.js';
+import type { ActivityEvent, SceneStyle } from '../engines/agents/types.js';
 import { inspectVideo, type MediaProbe } from '../engines/agents/inspector-agent.js';
 import { createMediaProbe, extractAudioBase64 } from '../engines/agents/media-probe.js';
 import { assessClip as realAssessClip, type ClipQcReport } from '../engines/render/clip-qc.js';
@@ -222,4 +222,67 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
       return reply.code(500).send({ ok: false, error: err instanceof Error ? err.message : 'No se pudo revisar el equipo.' });
     }
   });
+
+  /** GET /v1/agents/activity?after=N: actividad reciente de los agentes de esta licencia (sin licenseId). 0 créditos. */
+  app.get('/v1/agents/activity', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const raw = Number((req.query as { after?: unknown } | undefined)?.after);
+    const after = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+    const events = activityBus.since(rec.licenseId, after).map(publicEvent);
+    return { ok: true, events, nextAfter: events.length ? events[events.length - 1].seq : after };
+  });
+
+  /**
+   * GET /v1/agents/activity/stream: la misma actividad en vivo (text/event-stream). Solo con «Authorization: Bearer»;
+   * la licencia nunca viaja en la URL. Un «: ping» cada 15 s; al irse el cliente se quita la suscripción.
+   */
+  const openStreams = new Set<() => void>();
+  // Los streams abiertos se cierran antes de apagar el servidor: no bloquean app.close() ni los tests.
+  app.addHook('preClose', async () => { for (const end of [...openStreams]) end(); });
+  app.get('/v1/agents/activity/stream', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const licenseId = rec.licenseId;
+    const raw = reply.raw;
+    // Las cabeceras ya puestas por los hooks (CORS) se copian: con hijack Fastify ya no las escribe.
+    const inherited: Record<string, string | number | string[]> = {};
+    for (const [k, v] of Object.entries(reply.getHeaders())) if (v !== undefined) inherited[k] = v as string | number | string[];
+    reply.hijack();
+    raw.writeHead(200, {
+      ...inherited,
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    raw.write(': conectado\n\n');
+    const send = (e: ActivityEvent) => {
+      try { raw.write(`event: activity\nid: ${e.seq}\ndata: ${JSON.stringify(publicEvent(e))}\n\n`); } catch { /* el cliente se fue */ }
+    };
+    const lastId = Number(req.headers['last-event-id']);
+    if (Number.isFinite(lastId) && lastId > 0) for (const e of activityBus.since(licenseId, lastId)) send(e);
+    const unsubscribe = activityBus.subscribe(licenseId, send);
+    const ping = setInterval(() => { try { raw.write(': ping\n\n'); } catch { /* el cliente se fue */ } }, 15_000);
+    ping.unref?.();
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      openStreams.delete(cleanup);
+      clearInterval(ping);
+      unsubscribe();
+      try { raw.end(); } catch { /* ya cerrado */ }
+    };
+    openStreams.add(cleanup);
+    req.raw.on('close', cleanup);
+    raw.on('close', cleanup);
+    raw.on('error', cleanup);
+  });
+}
+
+/** Evento sin licenseId (cada licencia solo ve lo suyo; el id no hace falta en el cliente). */
+function publicEvent(e: ActivityEvent): Omit<ActivityEvent, 'licenseId'> {
+  const { licenseId: _drop, ...rest } = e;
+  return rest;
 }

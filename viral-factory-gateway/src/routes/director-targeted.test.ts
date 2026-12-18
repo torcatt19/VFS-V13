@@ -5,6 +5,7 @@ import { registerDirectorRoutes } from './director.js';
 import { buildBrief } from '../engines/render/director.js';
 import { setAgentLlmForTests } from '../engines/agents/agent-runtime.js';
 import type { AgentLlm } from '../engines/agents/types.js';
+import { activityBus } from '../engines/agents/activity-bus.js';
 import type { RouteDeps } from './types.js';
 
 const TEXT = 'Nadie te cuenta esto sobre el ahorro. Primero, gasta menos de lo que ganas. Segundo, invierte cada mes sin falta. Tercero, revisa tus gastos hormiga cada semana. Sigue para más trucos.';
@@ -175,3 +176,21 @@ test('reintento dirigido tras reinicio no llama al Productor ni al Director', as
   await t.app.close();
 });
 
+
+test('reintento dirigido emite stage fix (Inspector) y el paso de las correcciones al Director en la Sala de control', async () => {
+  const { llm } = fakeLlm();
+  setAgentLlmForTests(llm);
+  const t = await setup();
+  await t.post('/v1/director/produce', INPUT);
+  const before = activityBus.since('L1', 0).length;
+  t.store.job1.result = { inspection: failing };
+  const r = await t.post('/v1/director/retry', { jobId: 'job1' });
+  assert.equal(r.status, 200);
+  const ev = activityBus.since('L1', 0).slice(before);
+  const fix = ev.find((e) => e.stage === 'fix');
+  assert.ok(fix, 'hay evento stage fix');
+  assert.equal(fix!.agent, 'inspector');
+  assert.equal(fix!.state, 'working');
+  assert.ok(ev.some((e) => e.agent === 'inspector' && e.state === 'handoff' && e.to === 'director'));
+  await t.app.close();
+});
