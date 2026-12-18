@@ -1,0 +1,182 @@
+// Inspector de vídeo: mide (FFmpeg) y, si hay IA con visión, mira fotogramas clave. Sin IA devuelve solo la nota técnica.
+// Convenciones: `scene` es el índice 0-based de la escena; `scene: -1` = problema del vídeo entero.
+import type { LabeledImageInput } from '../ai/router.js';
+import type { AgentCallMeta, AgentLlm, AgentTrace } from './types.js';
+
+export type { AgentCallMeta } from './types.js';
+
+export type InspectionKind = 'unreadable_text' | 'off_topic' | 'character_blocks' | 'artifact' | 'black' | 'static' | 'loudness' | 'duration';
+export type InspectionSeverity = 'low' | 'medium' | 'high';
+export type InspectionFix = 'change_route' | 'new_prompt' | 'bump_variant' | 'move_character' | 'none';
+
+export interface InspectionIssue { scene: number; kind: InspectionKind; severity: InspectionSeverity; fix: InspectionFix; detail: string }
+export interface InspectionReport {
+  score: number;
+  passed: boolean;
+  issues: InspectionIssue[];
+  evidence: { framesChecked: number; lufs?: number; durationSec?: number; notes?: string[] };
+  usedAi: boolean;
+  meta?: AgentCallMeta[];
+}
+export interface MediaProbe {
+  frameJpeg(videoPath: string, t: number, width: number): Promise<Buffer>;
+  loudness(videoPath: string): Promise<number | undefined>;
+  duration(videoPath: string): Promise<number | undefined>;
+}
+
+const KINDS: InspectionKind[] = ['unreadable_text', 'off_topic', 'character_blocks', 'artifact', 'black', 'static', 'loudness', 'duration'];
+const SEVERITIES: InspectionSeverity[] = ['low', 'medium', 'high'];
+const FIXES: InspectionFix[] = ['change_route', 'new_prompt', 'bump_variant', 'move_character', 'none'];
+const MAX_FRAMES = 8;
+
+/** El medio de cada escena. Con más de `max` escenas: la primera, la última y el resto repartido por igual. */
+export function pickKeyframeTimes(scenes: Array<{ durationSec: number }>, max = MAX_FRAMES): Array<{ scene: number; t: number }> {
+  const n = scenes.length;
+  if (n === 0 || max < 1) return [];
+  const starts: number[] = [];
+  let acc = 0;
+  for (const s of scenes) { starts.push(acc); acc += Math.max(0, Number(s.durationSec) || 0); }
+  const mid = (i: number) => ({ scene: i, t: Math.round((starts[i] + Math.max(0, Number(scenes[i].durationSec) || 0) / 2) * 1000) / 1000 });
+  if (n <= max) return scenes.map((_, i) => mid(i));
+  if (max === 1) return [mid(0)];
+  const idx = new Set<number>();
+  for (let k = 0; k < max; k++) idx.add(Math.round((k * (n - 1)) / (max - 1)));
+  return [...idx].sort((a, b) => a - b).map(mid);
+}
+
+export function technicalScore(m: { clipFlags: string[][]; lufs?: number; durationSec?: number; expectedSec: number }): { score: number; issues: InspectionIssue[] } {
+  let score = 100;
+  const issues: InspectionIssue[] = [];
+  m.clipFlags.forEach((flags, i) => {
+    if (flags.includes('mostly_black') || flags.includes('unreadable')) {
+      score -= 25;
+      issues.push({ scene: i, kind: 'black', severity: 'high', fix: 'change_route', detail: `La escena ${i + 1} sale casi negra o ilegible (${flags.join(', ')}).` });
+    } else if (flags.includes('static') || flags.includes('low_motion')) {
+      score -= 10;
+      issues.push({ scene: i, kind: 'static', severity: 'medium', fix: 'bump_variant', detail: `La escena ${i + 1} casi no se mueve (${flags.join(', ')}).` });
+    }
+  });
+  if (m.lufs !== undefined && (m.lufs < -19 || m.lufs > -13)) {
+    score -= 10;
+    issues.push({ scene: -1, kind: 'loudness', severity: 'low', fix: 'none', detail: `Sonoridad de ${m.lufs.toFixed(1)} LUFS, fuera del rango -19 a -13.` });
+  }
+  if (m.durationSec !== undefined && m.expectedSec > 0 && Math.abs(m.durationSec - m.expectedSec) / m.expectedSec > 0.15) {
+    score -= 10;
+    issues.push({ scene: -1, kind: 'duration', severity: 'low', fix: 'none', detail: `Dura ${m.durationSec.toFixed(1)} s y se esperaban ${m.expectedSec.toFixed(1)} s.` });
+  }
+  return { score: Math.max(0, score), issues };
+}
+
+export interface InspectInput {
+  videoPath: string;
+  scenes: Array<{ text: string; durationSec: number; prompt?: string }>;
+  character: boolean;
+  env?: NodeJS.ProcessEnv;
+  /** Banderas de assessClip por escena (vacío = sin datos). */
+  clipFlags?: string[][];
+  /** Avisos que se copian a evidence.notes (p. ej. escenas cuyo clip no se pudo medir). */
+  notes?: string[];
+  trace?: AgentTrace;
+  /** Solo se usa con VF_INSPECTOR_TRANSCRIBE=on: devuelve el texto que dice la voz del vídeo final. */
+  transcribe?: (videoPath: string) => Promise<string | undefined>;
+}
+
+interface VisionFrame { scene: number; score: number; issues: InspectionIssue[] }
+
+function buildVisionValidator(allowed: Set<number>): (raw: unknown) => VisionFrame[] | null {
+  return (raw) => {
+    const frames = (raw as { frames?: unknown })?.frames;
+    if (!Array.isArray(frames)) return null;
+    const out: VisionFrame[] = [];
+    for (const f of frames) {
+      if (!f || typeof f !== 'object') continue;
+      const o = f as { scene?: unknown; score?: unknown; issues?: unknown };
+      const scene = Number(o.scene);
+      const score = Number(o.score);
+      if (!Number.isInteger(scene) || !allowed.has(scene) || !Number.isFinite(score)) continue;
+      const issues: InspectionIssue[] = [];
+      for (const it of Array.isArray(o.issues) ? o.issues : []) {
+        const x = (it ?? {}) as Record<string, unknown>;
+        if (!KINDS.includes(x.kind as InspectionKind) || !SEVERITIES.includes(x.severity as InspectionSeverity)) continue;
+        const fix = FIXES.includes(x.fix as InspectionFix) ? (x.fix as InspectionFix) : 'none';
+        issues.push({ scene, kind: x.kind as InspectionKind, severity: x.severity as InspectionSeverity, fix, detail: String(x.detail ?? '').slice(0, 200) });
+      }
+      out.push({ scene, score: Math.min(100, Math.max(0, Math.round(score))), issues });
+    }
+    return out.length ? out : null;
+  };
+}
+
+const norm = (s: string): string[] => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ\s]/g, ' ').split(/\s+/).filter(Boolean);
+
+export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: MediaProbe): Promise<InspectionReport> {
+  const env = input.env ?? process.env;
+  const minScore = Number(env.VF_INSPECTOR_MIN_SCORE);
+  const threshold = Number.isFinite(minScore) && env.VF_INSPECTOR_MIN_SCORE !== undefined && env.VF_INSPECTOR_MIN_SCORE !== '' ? minScore : 70;
+  const expectedSec = input.scenes.reduce((a, s) => a + Math.max(0, Number(s.durationSec) || 0), 0);
+
+  const [lufs, durationSec] = await Promise.all([
+    probe.loudness(input.videoPath).catch(() => undefined),
+    probe.duration(input.videoPath).catch(() => undefined),
+  ]);
+  const tech = technicalScore({ clipFlags: input.clipFlags ?? [], lufs, durationSec, expectedSec });
+  const issues = [...tech.issues];
+  const evidence: InspectionReport['evidence'] = { framesChecked: 0 };
+  if (lufs !== undefined) evidence.lufs = lufs;
+  if (durationSec !== undefined) evidence.durationSec = durationSec;
+  if (input.notes?.length) evidence.notes = [...input.notes];
+
+  // Transcripción (opcional): la voz del vídeo final debe decir el guion.
+  if (env.VF_INSPECTOR_TRANSCRIBE === 'on' && input.transcribe) {
+    let said: string | undefined;
+    try { said = await input.transcribe(input.videoPath); } catch { said = undefined; }
+    if (said !== undefined) {
+      const script = norm(input.scenes.map((s) => s.text).join(' '));
+      const heard = new Set(norm(said));
+      if (script.length && script.filter((w) => heard.has(w)).length / script.length < 0.7) {
+        issues.push({ scene: -1, kind: 'duration', severity: 'high', fix: 'none', detail: 'la voz no dice el guion completo' });
+      }
+    }
+  }
+
+  // Visión: un solo envío con todos los fotogramas (≤ 8) = 1 llamada.
+  let usedAi = false;
+  let visionMean: number | undefined;
+  const meta: AgentCallMeta[] = [];
+  const visionOn = env.VF_INSPECTOR_VISION !== 'off' && llm.vision();
+  if (visionOn && input.scenes.length) {
+    const picks = pickKeyframeTimes(input.scenes, MAX_FRAMES);
+    const cap = durationSec !== undefined ? Math.max(0, durationSec - 0.1) : Infinity;
+    const images: LabeledImageInput[] = [];
+    for (const p of picks) {
+      try {
+        const jpg = await probe.frameJpeg(input.videoPath, Math.min(p.t, cap), 512);
+        images.push({ label: `escena ${p.scene}`, base64: jpg.toString('base64'), mimeType: 'image/jpeg' });
+      } catch { /* fotograma ilegible: se omite */ }
+    }
+    const framed = images.map((im) => Number(im.label.replace('escena ', '')));
+    evidence.framesChecked = images.length;
+    if (images.length) {
+      const list = framed.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
+      const system = 'Eres el Inspector de calidad de un vídeo corto vertical. Recibes un fotograma por escena y juzgas solo lo que ves. '
+        + 'Responde SOLO JSON: {"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
+        + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
+        + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
+      const user = `Hay ${images.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;
+      let res: Awaited<ReturnType<AgentLlm['json']>> | null = null;
+      try {
+        res = await llm.json<VisionFrame[]>({ system, user, images, validate: buildVisionValidator(new Set(framed)), timeoutMs: 30000, trace: input.trace });
+      } catch { res = null; }
+      if (res) {
+        const frames = res.data as VisionFrame[];
+        usedAi = true;
+        meta.push(res.meta);
+        visionMean = frames.reduce((a, f) => a + f.score, 0) / frames.length;
+        for (const f of frames) issues.push(...f.issues);
+      }
+    }
+  }
+
+  const score = visionMean !== undefined ? Math.round(0.5 * tech.score + 0.5 * visionMean) : tech.score;
+  return { score, passed: score >= threshold, issues, evidence, usedAi, ...(meta.length ? { meta } : {}) };
+}

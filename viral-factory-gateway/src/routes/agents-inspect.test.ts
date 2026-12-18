@@ -1,0 +1,111 @@
+import test, { afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { registerAgentRoutes, type InspectorRouteDeps } from './agents.js';
+import { setAgentLlmForTests } from '../engines/agents/agent-runtime.js';
+import type { AgentLlm } from '../engines/agents/types.js';
+import type { RouteDeps } from './types.js';
+
+const meta = { provider: 'fake', model: 'm', ms: 1, repaired: false };
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+const llm: AgentLlm = {
+  available: () => true,
+  vision: () => true,
+  async json<T>(p: { validate: (r: unknown) => T | null }) {
+    const data = p.validate({ frames: [{ scene: 0, score: 80, issues: [{ kind: 'artifact', severity: 'high', fix: 'bump_variant', detail: 'deformado' }] }, { scene: 1, score: 80, issues: [] }] });
+    return data === null ? null : { data, meta };
+  },
+};
+
+function makeJob(over: Record<string, unknown> = {}) {
+  return {
+    id: 'J1', engine: 'render', provider: 'ffmpeg_local', licenseId: 'L1', status: 'completed',
+    result: {
+      fileName: 'a.mp4', plan: { x: 1 }, exportJobId: 'E1', character: { scenes: 2 },
+      timeline: { scenes: [
+        { order: 1, durationSec: 3, narration: 'uno', url: '/v1/media/uploads/no-existe-1.mp4', mediaKind: 'video', used: 'stock' },
+        { order: 2, durationSec: 3, narration: 'dos', url: 'https://cdn.example.com/x.mp4', mediaKind: 'video', used: 'stock' },
+      ] },
+    },
+    ...over,
+  };
+}
+
+async function setup(job: ReturnType<typeof makeJob> | null, file: string | null = 'C:/v.mp4', opts: { authed?: boolean } = {}) {
+  const store = new Map<string, any>();
+  if (job) store.set(job.id, job);
+  const transcribeCalls: number[] = [];
+  const deps = {
+    ctx: {
+      config: { ffmpegBin: 'ffmpeg', cloudflareAi: {} },
+      aiEngine: {},
+      jobStore: { get: (id: string) => store.get(id), update: (id: string, patch: any) => { const j = { ...store.get(id), ...patch }; store.set(id, j); return j; } },
+      renderEngine: { getLocalRenderedFile: () => file },
+    },
+    requireLicense: (_r: unknown, reply: { code: (n: number) => { send: (b: unknown) => void } }) => { if (opts.authed === false) { reply.code(401).send({ ok: false }); return null; } return { licenseId: 'L1' }; },
+  } as unknown as RouteDeps;
+  const inspector: InspectorRouteDeps = {
+    probe: { async frameJpeg() { return JPG; }, async loudness() { return -15; }, async duration() { return 6; } },
+    assessClip: async () => ({ ok: true, flags: [], metrics: null, checkedAt: '' }),
+    transcribe: async () => { transcribeCalls.push(1); return 'uno dos'; },
+  };
+  const app = Fastify();
+  registerAgentRoutes(app, deps, inspector);
+  await app.ready();
+  const post = async (id: string) => {
+    const r = await app.inject({ method: 'POST', url: `/v1/agents/inspect/${id}`, headers: { authorization: 'Bearer t' } });
+    return { status: r.statusCode, json: r.json() as Record<string, any> };
+  };
+  return { post, store, transcribeCalls };
+}
+
+afterEach(() => { setAgentLlmForTests(null); delete process.env.VF_INSPECTOR_TRANSCRIBE; delete process.env.VF_INSPECTOR_VISION; });
+
+test('sin licencia -> 401', async () => {
+  const { post } = await setup(makeJob(), 'C:/v.mp4', { authed: false });
+  assert.equal((await post('J1')).status, 401);
+});
+
+test('trabajo de otra licencia o inexistente -> 404', async () => {
+  const { post } = await setup(makeJob({ licenseId: 'OTRA' }));
+  assert.equal((await post('J1')).status, 404);
+  assert.equal((await post('nope')).status, 404);
+});
+
+test('trabajo sin terminar -> 409', async () => {
+  const { post } = await setup(makeJob({ status: 'running' }));
+  assert.equal((await post('J1')).status, 409);
+});
+
+test('completado pero sin archivo en disco -> 409', async () => {
+  const { post } = await setup(makeJob(), null);
+  assert.equal((await post('J1')).status, 409);
+});
+
+test('inspecciona, guarda en result.inspection y conserva el resto del result', async () => {
+  setAgentLlmForTests(llm);
+  const { post, store, transcribeCalls } = await setup(makeJob());
+  const { status, json } = await post('J1');
+  assert.equal(status, 200);
+  assert.equal(json.ok, true);
+  assert.equal(json.inspection.usedAi, true);
+  assert.equal(json.inspection.evidence.framesChecked, 2);
+  assert.ok(json.inspection.issues.some((i: any) => i.kind === 'artifact' && i.fix === 'bump_variant'));
+  // las dos escenas no se pueden resolver a archivo local: se anota, sin penalización
+  assert.match(JSON.stringify(json.inspection.evidence.notes), /escena/i);
+  const saved = store.get('J1').result;
+  assert.deepEqual(saved.inspection, json.inspection);
+  assert.equal(saved.fileName, 'a.mp4');
+  assert.deepEqual(saved.plan, { x: 1 });
+  assert.equal(saved.exportJobId, 'E1');
+  assert.equal(saved.timeline.scenes.length, 2);
+  assert.equal(transcribeCalls.length, 0);
+});
+
+test('VF_INSPECTOR_TRANSCRIBE=on llama al transcriptor', async () => {
+  process.env.VF_INSPECTOR_TRANSCRIBE = 'on';
+  const { post, transcribeCalls } = await setup(makeJob());
+  const { status } = await post('J1');
+  assert.equal(status, 200);
+  assert.equal(transcribeCalls.length, 1);
+});

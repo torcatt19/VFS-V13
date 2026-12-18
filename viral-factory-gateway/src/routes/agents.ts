@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { VOICE_IDS, type PurposeId } from '../engines/render/director.js';
@@ -11,6 +13,10 @@ import { directorPlanToBody, runDirectorAgent, type DirectorPlanV2 } from '../en
 import { PlanCache, hashText } from '../engines/agents/plan-cache.js';
 import { rulesMix, runProducerAgent, type LockedMix, type ProductionMix } from '../engines/agents/producer-agent.js';
 import type { SceneStyle } from '../engines/agents/types.js';
+import { inspectVideo, type MediaProbe } from '../engines/agents/inspector-agent.js';
+import { createMediaProbe, extractAudioBase64 } from '../engines/agents/media-probe.js';
+import { assessClip as realAssessClip, type ClipQcReport } from '../engines/render/clip-qc.js';
+import { LOCAL_UPLOAD_DIR, resolveSafeFile } from '../engines/render/ffmpeg-local.js';
 import { getRadarV9PromptBlock } from './radar.js';
 import type { RouteDeps } from './types.js';
 
@@ -19,8 +25,15 @@ const MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_brig
 const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
 const isOpen = (m: unknown): boolean => m === null || m === undefined || (typeof m === 'object' && (m as { kind?: unknown }).kind === 'auto');
 
+/** Dependencias sustituibles del Inspector (los tests inyectan falsos). */
+export interface InspectorRouteDeps {
+  probe?: MediaProbe;
+  assessClip?: (file: string, opts: { ffmpegBin?: string }) => Promise<ClipQcReport>;
+  transcribe?: (videoPath: string) => Promise<string | undefined>;
+}
+
 /** POST /v1/agents/plan: el Director sugiere las escenas libres y el Productor la mezcla. 0 créditos; solo gasta cupo de IA. */
-export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps): void {
+export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspectorDeps: InspectorRouteDeps = {}): void {
   const { requireLicense } = deps;
   const planCache = new PlanCache();
 
@@ -102,5 +115,65 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps): void
 
     const planId = plan ? planCache.put(licenseId, hashText(sceneTexts.join('|')), plan) : `rules-${randomBytes(4).toString('hex')}`;
     return { ok: true, planId, ...out };
+  });
+
+  /** POST /v1/agents/inspect/:jobId: el Inspector revisa el vídeo ya producido. 0 créditos; guarda result.inspection. */
+  app.post('/v1/agents/inspect/:jobId', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const { jobId } = req.params as { jobId: string };
+    const job = deps.ctx.jobStore.get(jobId);
+    if (!job || job.engine !== 'render' || job.licenseId !== rec.licenseId) {
+      return reply.code(404).send({ ok: false, error: 'Job de renderizado no encontrado.' });
+    }
+    if (job.status !== 'completed') return reply.code(409).send({ ok: false, error: 'El vídeo aún no está terminado.' });
+    const result = (job.result && typeof job.result === 'object' ? job.result : {}) as Record<string, unknown>;
+    const tlScenes = (result.timeline as { scenes?: Array<{ durationSec?: number; narration?: string; url?: string; mediaKind?: string }> } | undefined)?.scenes;
+    if (!Array.isArray(tlScenes) || !tlScenes.length) return reply.code(409).send({ ok: false, error: 'Esta producción no tiene línea de tiempo para inspeccionar.' });
+    const videoPath = deps.ctx.renderEngine.getLocalRenderedFile(job);
+    if (!videoPath) return reply.code(409).send({ ok: false, error: 'El archivo del vídeo ya no está en disco.' });
+
+    const licenseId = rec.licenseId;
+    const ffmpegBin = deps.ctx.config.ffmpegBin;
+    const say = (e: Parameters<typeof activityBus.emit>[0]) => { try { activityBus.emit(e); } catch { /* el bus nunca rompe la ruta */ } };
+    say({ licenseId, agent: 'inspector', stage: 'inspector', state: 'working', jobId, text: 'Revisando el vídeo terminado' });
+
+    const qc = inspectorDeps.assessClip ?? realAssessClip;
+    const clipFlags: string[][] = tlScenes.map(() => []);
+    const notes: string[] = [];
+    const jobs = tlScenes.map((sc, i) => async () => {
+      const m = typeof sc.url === 'string' ? sc.url.match(/^\/v1\/media\/uploads\/([^/?#]+)$/) : null;
+      let file: string | null = null;
+      if (m && sc.mediaKind !== 'image') {
+        try { const p = resolveSafeFile(LOCAL_UPLOAD_DIR, path.basename(decodeURIComponent(m[1]))); if (fs.existsSync(p)) file = p; } catch { file = null; }
+      }
+      if (!file) { notes.push(`escena ${i + 1}: clip de origen no disponible en disco, sin revisar sus banderas`); return; }
+      try { clipFlags[i] = (await qc(file, { ffmpegBin })).flags; } catch { notes.push(`escena ${i + 1}: no se pudo medir el clip`); }
+    });
+    for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map((j) => j()));
+    notes.sort();
+
+    let report;
+    try {
+      const transcribe = inspectorDeps.transcribe ?? (async (vp: string) => {
+        const audioBase64 = await extractAudioBase64(vp, ffmpegBin);
+        if (!audioBase64) return undefined;
+        const t = await deps.ctx.aiEngine.transcribe({ audioBase64, mimeType: 'audio/mpeg' });
+        return t.text;
+      });
+      report = await inspectVideo(getAgentLlm(deps), {
+        videoPath,
+        scenes: tlScenes.map((s) => ({ text: String(s.narration ?? ''), durationSec: Number(s.durationSec) || 0 })),
+        character: !!result.character,
+        clipFlags, notes, transcribe,
+        trace: { agent: 'inspector', licenseId, jobId },
+      }, inspectorDeps.probe ?? createMediaProbe(ffmpegBin));
+    } catch (err) {
+      say({ licenseId, agent: 'inspector', stage: 'inspector', state: 'error', jobId, text: 'Inspector: no se pudo revisar el vídeo' });
+      return reply.code(500).send({ ok: false, error: err instanceof Error ? err.message : 'No se pudo inspeccionar el vídeo.' });
+    }
+    deps.ctx.jobStore.update(jobId, { result: { ...result, inspection: report } });
+    say({ licenseId, agent: 'inspector', stage: 'inspector', state: report.usedAi ? 'done' : 'rules', jobId, text: `Inspector (${report.usedAi ? 'IA' : 'reglas'}): ${report.score}/100, ${report.passed ? 'aprobado' : 'con problemas'}` });
+    return { ok: true, inspection: report };
   });
 }
