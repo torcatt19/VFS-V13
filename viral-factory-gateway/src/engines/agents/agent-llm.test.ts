@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAgentLlm, agentsEnabled, extractJson } from './agent-llm.js';
+import { createAgentLlm, agentsEnabled, extractJson, type AgentRouter } from './agent-llm.js';
 import { activityBus } from './activity-bus.js';
 
 const validate = (raw: unknown) => (raw && typeof raw === 'object' && 'ok' in (raw as object) ? (raw as { ok: number }) : null);
@@ -22,16 +22,23 @@ function fakeTextGen(answers: Array<string | Error | 'hang'>) {
     planningModel: 'cf-model',
   };
 }
-function fakeRouter(answers: Array<string | Error>, providers: string[] = ['groq']) {
+type AgentCompleteRequest = Parameters<AgentRouter['complete']>[0];
+function fakeRouter(answers: Array<string | Error>, providers: string[] = ['groq']): AgentRouter & { calls: AgentCompleteRequest[] } {
   let i = 0;
-  const calls: Array<Record<string, unknown>> = [];
+  const calls: AgentCompleteRequest[] = [];
   return {
     calls,
-    complete: async (req: Record<string, unknown>) => {
+    complete: async (req) => {
       calls.push(req);
       const a = answers[Math.min(i++, answers.length - 1)];
       if (a instanceof Error) throw a;
-      return { provider: String(req.preferredProvider), model: 'm', text: a, latencyMs: 1 };
+      return {
+        provider: req.preferredProvider ?? 'groq',
+        model: 'm',
+        text: a,
+        usage: { inputTokens: 0, outputTokens: 0, estimatedUsd: 0 },
+        latencyMs: 1,
+      };
     },
     getHealth: () => ({ configuredProviders: providers }),
   };
