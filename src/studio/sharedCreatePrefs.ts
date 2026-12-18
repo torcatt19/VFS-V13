@@ -56,7 +56,8 @@ export function hasSavedPref(key: 'withMusic' | 'withVoice' | 'subStyle', storag
   try {
     const raw = storage?.getItem(SHARED_PREFS_KEY);
     const o = raw ? JSON.parse(raw) : null;
-    return Boolean(o && typeof o === 'object' && typeof (o as Record<string, unknown>)[key] === 'boolean');
+    const v = o && typeof o === 'object' ? (o as Record<string, unknown>)[key] : undefined;
+    return key === 'subStyle' ? typeof v === 'string' && v.trim() !== '' : typeof v === 'boolean';
   } catch {
     return false;
   }

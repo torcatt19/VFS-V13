@@ -76,3 +76,12 @@ test('patchSharedCreatePrefs: cambiar un ajuste no vuelve explícitos los demás
   assert.equal(hasSavedPref('withVoice', store), true);
   assert.equal(loadSharedCreatePrefs(store).mood, 'cinematic');
 });
+
+test('hasSavedPref(subStyle): true con un texto guardado (también hormozi), false si falta o está vacío', async () => {
+  const { hasSavedPref } = await import('./sharedCreatePrefs.ts');
+  assert.equal(hasSavedPref('subStyle', memory(JSON.stringify({ subStyle: 'hormozi' }))), true);
+  assert.equal(hasSavedPref('subStyle', memory(JSON.stringify({ withMusic: true }))), false);
+  assert.equal(hasSavedPref('subStyle', memory(JSON.stringify({ subStyle: '' }))), false);
+  assert.equal(hasSavedPref('subStyle', memory(JSON.stringify({ subStyle: true }))), false);
+  assert.equal(hasSavedPref('withMusic', memory(JSON.stringify({ withMusic: 'x' }))), false);
+});
