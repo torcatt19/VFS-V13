@@ -36,9 +36,11 @@ test('chooseFraming con social_pro', () => {
   // vertical en apaisado
   assert.equal(chooseFraming(1080, 1920, 1920, 1080, 'video', false, P), 'cover');
   // baja resolucion: cover ampliaria > 2.2x
-  assert.equal(chooseFraming(480, 270, 1080, 1920, 'video', false, P), 'blur'); // 1920/270 = 7x
+  assert.equal(chooseFraming(480, 270, 1080, 1920, 'video', false, P), 'blur'); // 7x
   assert.equal(chooseFraming(640, 360, 1080, 1920, 'video', false, P), 'blur'); // 5.3x
-  assert.equal(chooseFraming(1280, 720, 1080, 1920, 'video', false, P), 'blur'); // 2.67x
+  assert.equal(chooseFraming(1280, 720, 1080, 1920, 'video', false, P), 'cover_pan'); // 2.67x
+  assert.equal(chooseFraming(1280, 720, 1080, 1920, 'video', true, P), 'cover'); // gif: misma regla
+  assert.equal(chooseFraming(600, 338, 1080, 1920, 'video', false, P), 'blur'); // 5.7x
   assert.equal(chooseFraming(1600, 900, 1080, 1920, 'video', false, P), 'cover_pan'); // 2.13x
   // extremo
   assert.equal(chooseFraming(4000, 1000, 1080, 1920, 'image', false, P), 'blur');
@@ -121,4 +123,21 @@ test('FFmpeg real: 16:9 -> 1080x1920 con social_pro llena el cuadro (sin copia d
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('args social_pro: unsharp solo cuando cover amplia > 1.8x (720p si, 1080p no)', () => {
+  const mk = (srcWidth: number, srcHeight: number, kind: 'video' | 'image' = 'video') =>
+    graphOf(buildLocalFfmpegArgs({
+      ...mixedFramingParams(),
+      inputFiles: [{ filePath: 'a.mp4', kind, durationSec: 3, kenBurns: true, motion: 'zoom_in', caption: '', srcWidth, srcHeight, srcDurationSec: 5 }],
+      finishPreset: P,
+    }));
+  const g720 = mk(1280, 720);
+  assert.match(g720, /crop=1080:1920:x='[^']+':y=0,unsharp=5:5:0\.6:5:5:0\.0,setsar=1/);
+  assert.ok(!/boxblur/.test(g720));
+  assert.ok(!/unsharp/.test(mk(1920, 1080)));
+  assert.match(mk(1280, 720, 'image'), /unsharp=5:5:0\.6:5:5:0\.0/);
+  assert.ok(!/unsharp/.test(mk(640, 360)) && /boxblur/.test(mk(640, 360)));
+  // sin preset nunca hay unsharp
+  assert.ok(!/unsharp/.test(graphOf(buildLocalFfmpegArgs({ ...mixedFramingParams(), inputFiles: [{ filePath: 'a.mp4', kind: 'video', durationSec: 3, kenBurns: true, caption: '', srcWidth: 1280, srcHeight: 720 }] }))));
 });
