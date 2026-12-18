@@ -116,6 +116,16 @@ const SPANISH_VISUAL_MAP: Record<string, string> = {
   sonido: 'soundwave',
   risa: 'laughing',
   reaccion: 'reaction',
+  telefono: 'phone',
+  celular: 'phone',
+  movil: 'phone',
+  cafeteria: 'cafe',
+  restaurante: 'restaurant',
+  tienda: 'store',
+  cliente: 'customer',
+  clientes: 'customers',
+  mesa: 'table',
+  ordenador: 'laptop',
 };
 
 export interface SmartMediaQueryResult {

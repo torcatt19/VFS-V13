@@ -94,6 +94,14 @@ function candidateTokens(c: RelevanceCandidate): Set<string> {
   return new Set(toks.filter((t) => t.length >= 2).map(stem));
 }
 
+/** Palabras de relleno genérico de un recurso que la escena NO pidió (vacío = no es relleno para esta escena). */
+export function unaskedFillerWords(c: RelevanceCandidate, kw: string[]): string[] {
+  const tokens = candidateTokens(c);
+  if (!tokens.size) return [];
+  const asked = new Set(kw.map(stem));
+  return fillerHits(c, tokens).filter((f) => !asked.has(f));
+}
+
 /** Palabras de relleno genérico presentes en el texto del recurso (singular). */
 function fillerHits(c: RelevanceCandidate, tokens: Set<string>): string[] {
   const hits = GENERIC_FILLER_WORDS.map(stem).filter((f) => tokens.has(f));

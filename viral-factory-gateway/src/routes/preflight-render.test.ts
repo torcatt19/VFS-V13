@@ -109,9 +109,10 @@ test("social_pro: elige el medio pertinente, guarda su puntuación y emite el in
   } finally { setAgentLlmForTests(null); await app.close(); }
 });
 
-test('social_pro: si todo el stock está fuera de tema se descarta y baja a la tarjeta con el motivo', { skip: SKIP, timeout: 300_000 }, async () => {
+test('social_pro: si todo el stock está fuera de tema (y ni como respaldo ≥ 20) se descarta y baja a la tarjeta con el motivo', { skip: SKIP, timeout: 300_000 }, async () => {
   setAgentLlmForTests(noLlm);
-  const app = await setup([NEON]);
+  // Apaisado y pequeño: sin palabras en común puntúa < 20, así que ni el respaldo de «relevancia baja» lo admite.
+  const app = await setup([{ ...NEON, width: 640, height: 360 }]);
   try {
     const job = await run(app, { finishPreset: 'social_pro' });
     const rp = job.result.sceneSources[0];
