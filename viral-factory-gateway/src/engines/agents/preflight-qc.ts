@@ -179,10 +179,11 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
   const results = new Map<number, PreflightSceneResult>();
   let calls = 0;
   let usedAi = false;
-  const say = (state: Parameters<NonNullable<PreflightDeps['say']>>[0], text: string) => { try { deps.say?.(state, text); } catch { /* el aviso nunca rompe la preflight */ } };
+  const say = (state: Parameters<NonNullable<PreflightDeps['say']>>[0], text: string) => { if (deps.abort?.aborted) return; try { deps.say?.(state, text); } catch { /* el aviso nunca rompe la preflight */ } };
 
   /** Paso técnico + caché de una escena. Devuelve lo que falta por hacer con visión (si algo). */
   const stage = async (input: PreflightSceneInput): Promise<Pending | null> => {
+    if (deps.abort?.aborted) return null;
     const keyUrl = input.cacheUrl ?? input.url;
     const key = keyUrl ? qcKey(keyUrl, input.text) : undefined;
     const hit = key ? deps.cache?.get(key) : undefined;
@@ -192,6 +193,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
       return null;
     }
     const t = await technical(input, deps);
+    if (deps.abort?.aborted) return null;
     const res: PreflightSceneResult = { scene: input.index, ok: t.ok, reasons: t.reasons, score: t.score };
     results.set(input.index, res);
     const needsVision = t.ok && !!input.file && input.kind !== 'text' && visionWanted;
@@ -247,7 +249,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
   say('working', `Preflight: revisando ${scenes.length} escenas antes de exportar`);
   // Fase técnica: de 4 en 4 (FFmpeg ya usa varios hilos).
   const pending: Pending[] = [];
-  for (let i = 0; i < scenes.length; i += 4) {
+  for (let i = 0; i < scenes.length && !deps.abort?.aborted; i += 4) {
     const chunk = await Promise.all(scenes.slice(i, i + 4).map((s) => stage(s)));
     for (const p of chunk) if (p) pending.push(p);
   }
@@ -263,13 +265,14 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
       say('working', `Escena ${s.index + 1}: ${r.reasons[0] ?? 'no pasa el control'}; buscando otro medio`);
       let alt: PreflightSceneInput | null = null;
       try { alt = await deps.reResolve(s.index, r.reasons); } catch { alt = null; }
+      if (deps.abort?.aborted) break;
       if (!alt || alt.kind === 'text') { r.reasons = [...r.reasons, 'no_alternative']; continue; }
       retried.push(s.index);
       const p = await stage(alt);
       if (p) await runVision([p]);
     }
   }
-  deps.cache?.flush();
+  if (!deps.abort?.aborted) deps.cache?.flush();
   const out = scenes.map((s) => results.get(s.index) ?? { scene: s.index, ok: true, reasons: [], score: 100 });
   const bad = out.filter((r) => !r.ok).length;
   say(usedAi ? 'done' : 'rules', `Preflight (${usedAi ? 'IA' : 'reglas'}): ${out.length - bad}/${out.length} escenas bien${retried.length ? `, ${retried.length} re-resuelta(s)` : ''}`);

@@ -178,3 +178,21 @@ test('la extracción de fotograma tiene plazo propio y un plazo global corta la 
   const slow = await runPreflightWithDeadline([scene(0)], mk(llm, { assessClip: () => new Promise(() => { /* colgado */ }) }), 30);
   assert.ok('timedOut' in slow);
 });
+
+test('plazo vencido: un reResolve en vuelo que acaba tarde no emite eventos ni cuenta; la preflight no escribe caché', async () => {
+  const llm = fakeLlm(() => ({ score: 5, issues: [{ kind: 'off_topic', severity: 'high', fix: 'none', detail: 'x' }] }));
+  const events: string[] = [];
+  const abort = { aborted: false };
+  let late = 0;
+  const out = await runPreflightWithDeadline([scene(0), scene(1)], mk(llm, {
+    abort,
+    say: (_s, t) => events.push(t),
+    reResolve: async (i) => { await new Promise((r) => setTimeout(r, 150)); late++; return scene(i, { url: '/v1/media/uploads/tarde.mp4', file: 'C:/x/tarde.mp4' }); },
+  }), 40);
+  assert.ok('timedOut' in out);
+  assert.equal(abort.aborted, true);
+  const before = events.length;
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(events.length, before, 'sin eventos tras el plazo');
+  assert.ok(late <= 1, 'no se lanza un segundo reResolve');
+});

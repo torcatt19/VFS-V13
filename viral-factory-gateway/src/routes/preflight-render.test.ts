@@ -135,3 +135,28 @@ test('social_pro: la visión rechaza el primer medio, se re-resuelve UNA vez con
     assert.equal(llm.calls, 2, 'una llamada por el original y otra por el reemplazo');
   } finally { setAgentLlmForTests(null); await app.close(); }
 });
+
+test('social_pro: con el plazo vencido el export no cambia y el inspector no emite nada tras «Exportando…»', { skip: SKIP, timeout: 300_000 }, async () => {
+  const slow: AgentLlm = {
+    available: () => true, vision: () => true,
+    async json<T>(p: { validate: (r: unknown) => T | null; images?: Array<{ label: string }> }) {
+      await new Promise((r) => setTimeout(r, 2500));
+      const labels = (p.images ?? []).map((i) => Number(i.label.replace('escena ', '')));
+      const data = p.validate({ framesSeen: labels.length, frames: labels.map((scene) => ({ scene, score: 5, issues: [{ kind: 'off_topic', severity: 'high', fix: 'none', detail: 'x' }] })) });
+      return data === null ? null : { data, meta };
+    },
+  };
+  setAgentLlmForTests(slow);
+  process.env.VF_PREFLIGHT_DEADLINE_MS = '300';
+  const app = await setup([BEACH1, BEACH2]);
+  try {
+    const job = await run(app, { finishPreset: 'social_pro' });
+    await new Promise((r) => setTimeout(r, 4000));
+    assert.equal('preflight' in job.result, false, 'sin preflight: se exportó sin ella');
+    assert.match(job.result.sceneSources[0].credit, /AutorPlaya1/, 'el medio original no fue reemplazado por una preflight tardía');
+    const ev = eventsOf(job.id);
+    const exporting = ev.filter((e) => e.stage === 'render' && e.state === 'working').pop();
+    assert.ok(exporting);
+    assert.deepEqual(ev.filter((e) => e.agent === 'inspector' && e.seq > exporting.seq), []);
+  } finally { delete process.env.VF_PREFLIGHT_DEADLINE_MS; setAgentLlmForTests(null); await app.close(); }
+});
