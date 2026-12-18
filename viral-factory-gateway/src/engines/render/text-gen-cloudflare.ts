@@ -48,8 +48,12 @@ export class CloudflareTextGenerator {
           : `Cloudflare respondió HTTP ${res.status}`;
         throw new CloudflareTextError(hint, res.status);
       }
-      const j = (await res.json()) as { success?: boolean; result?: { response?: unknown } };
-      const out = j?.result?.response;
+      const j = (await res.json()) as { success?: boolean; result?: { response?: unknown; choices?: Array<{ message?: { content?: unknown } }> } };
+      let out: unknown = j?.result?.response;
+      // La API puede devolver el JSON ya parseado (objeto) o el formato chat.completion (choices[0].message.content).
+      if (out && typeof out === 'object') out = JSON.stringify(out);
+      if (typeof out !== 'string' || !out.trim()) out = j?.result?.choices?.[0]?.message?.content;
+      if (out && typeof out === 'object') out = JSON.stringify(out);
       if (j?.success === false || typeof out !== 'string' || out.trim().length < 20) throw new CloudflareTextError('respuesta sin texto');
       return out;
     } catch (err) {

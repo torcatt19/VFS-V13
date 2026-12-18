@@ -69,7 +69,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
     if (provider === 'cloudflare') {
       const tg = deps.textGen!;
       const model = tg.planningModel;
-      const text = await withTimeout(tg.generate(system, user, { model, temperature: 0.4, timeoutMs }), timeoutMs);
+      const text = await withTimeout(tg.generate(system, user, { model, temperature: 0.4, timeoutMs, maxTokens: 1700, systemMax: 3000, userMax: 2500 }), timeoutMs);
       return { text, model };
     }
     const res = await withTimeout(deps.router!.complete({
