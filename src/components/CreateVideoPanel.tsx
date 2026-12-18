@@ -11,11 +11,13 @@ import {
   getProduceLocalCapabilities,
   getSingleJob,
   listEngines,
+  agentsPlan,
   previewScenePlan,
   recommendEngines,
   resolveOutputUrl,
   submitProduceLocal,
   submitSingleVideo,
+  type AgentsPlanResponse,
   type PlanScene,
   type ProduceLocalCapabilities,
   type SingleJobView,
@@ -23,7 +25,11 @@ import {
 import { qcSummary } from '../studio/enginesView.ts';
 import {
   buildChoices,
+  applyAgentSuggestions,
+  buildProduceLocalBody,
   buildSceneMedia,
+  emptyEdit,
+  stillSuggested,
   SCRIPT_MOODS,
   SCRIPT_TEMPLATES,
   SCRIPT_SUBTITLE_STYLES,
@@ -52,7 +58,8 @@ import { chip as sharedChip } from '../ui/styles.ts';
 import { requestProductMode } from '../ui/ModeSwitch.tsx';
 import { CharacterPicker } from './CharacterPicker.tsx';
 import { readCharacterSelection, toRequestCharacter } from '../studio/characterSelection.ts';
-import { loadSharedCreatePrefs, saveSharedCreatePrefs } from '../studio/sharedCreatePrefs.ts';
+import { loadSharedCreatePrefs, patchSharedCreatePrefs, saveSharedCreatePrefs } from '../studio/sharedCreatePrefs.ts';
+import { radarFormulasEnabled } from '../studio/radarV9Client.ts';
 const chip = (active: boolean) => sharedChip(active);
 
 interface Props {
@@ -105,6 +112,12 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [planScenes, setPlanScenes] = useState<PlanScene[]>([]);
   const [planError, setPlanError] = useState<string | null>(null);
   const [edits, setEdits] = useState<SceneEdit[]>([]);
+  const [useAgents, setUseAgents] = useState(prefs0.current.useAgents);
+  // Lo que sugirieron el Director y el Productor para el guion actual (null = nada: el Modo IA sigue como siempre).
+  const [agentsData, setAgentsData] = useState<{ plan: AgentsPlanResponse; applied: SceneEdit[]; filled: boolean[]; key: string } | null>(null);
+  const [agentsNote, setAgentsNote] = useState<string | null>(null);
+  const editsRef = useRef<SceneEdit[]>([]);
+  const agentsRef = useRef<typeof agentsData>(null);
   const [sceneUploading, setSceneUploading] = useState(false);
   const [scriptInfo, setScriptInfo] = useState<{ scenes: number; sec: number } | null>(null);
   const [aspect, setAspect] = useState<CreateAspect>(initialAspect === '9:16' ? prefs0.current.aspect : initialAspect);
@@ -142,6 +155,8 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const cfgRef = useRef<GatewayConfig>(loadGatewayConfig());
   const scriptRef = useRef(false);
+  editsRef.current = edits;
+  agentsRef.current = agentsData;
 
   const choice = resolveChoice(choices, selectedKey);
   const effectiveDuration = clampDuration(choice, duration);
@@ -228,6 +243,8 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
     if (mode !== 'script' || !online || script.trim().length < 4) {
       setPlanScenes([]);
       setPlanError(null);
+      setAgentsData(null);
+      setAgentsNote(null);
       return;
     }
     let live = true;
@@ -236,8 +253,32 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
         const plan = await previewScenePlan(cfgRef.current, script.trim(), mood);
         if (!live || !mounted.current) return;
         setPlanScenes(plan.scenes);
-        setEdits((prev) => resizeEdits(prev, plan.scenes.length));
+        const sized = resizeEdits(editsRef.current, plan.scenes.length);
+        setEdits(sized);
         setPlanError(null);
+        if (!useAgents) { setAgentsData(null); setAgentsNote(null); return; }
+        // Director y Productor IA: sugieren las escenas libres y la mezcla. Si fallan, el Modo IA sigue como siempre.
+        const prev = agentsRef.current;
+        const base = prev ? sized.map((e, i) => (stillSuggested(sized, prev.applied, prev.filled)[i] ? emptyEdit() : e)) : sized;
+        try {
+          const media = buildSceneMedia(base) ?? base.map(() => null);
+          const sel = readCharacterSelection();
+          const r = await agentsPlan(cfgRef.current, {
+            script: script.trim(), visualMood: mood, aspectRatio: aspect, sceneMedia: media,
+            locked: { ...(withMusic ? {} : { music: 'none' }) },
+            character: Boolean(toRequestCharacter(sel)), useRadarFormulas: radarFormulasEnabled(),
+          });
+          if (!live || !mounted.current) return;
+          const applied = applyAgentSuggestions(base, r.sceneMedia, r.suggested);
+          const filled = r.suggested.map((sg, i) => sg && applied[i] !== base[i]);
+          setEdits(applied);
+          setAgentsData({ plan: r, applied, filled, key: `${script.trim()}\n${mood}` });
+          setAgentsNote(r.agentsRun.director === 'rules' && r.agentsRun.producer === 'rules' ? 'Los agentes IA no tenían cupo o conexión: se usan las reglas de siempre.' : null);
+        } catch {
+          if (!live || !mounted.current) return;
+          setAgentsData(null);
+          setAgentsNote('El Director IA no respondió: el Modo IA sigue como siempre (sin sugerencias).');
+        }
       } catch (e) {
         if (!live || !mounted.current) return;
         setPlanScenes([]);
@@ -248,7 +289,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
       live = false;
       clearTimeout(t);
     };
-  }, [mode, online, script, mood]);
+  }, [mode, online, script, mood, useAgents]);
 
   async function pickImage(file: File | undefined) {
     if (!file) return;
@@ -310,21 +351,14 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
     setScriptInfo(null);
     setUsedChoice(undefined);
     try {
+      const ad = useAgents ? agentsRef.current : null;
+      const fresh = ad && ad.key === `${script.trim()}\n${mood}` && ad.plan.sceneStyle.length === planScenes.length;
       const r = await submitProduceLocal(
         cfgRef.current,
-        {
-          title: script.trim().slice(0, 60),
-          script: script.trim(),
-          aspectRatio: aspect,
-          subtitleStyle: subStyle,
-          visualMood: mood,
-          voiceProvider: withVoice ? 'auto' : 'none',
-          music: withMusic ? 'auto' : 'none',
-          ctaText: cta.trim() || undefined,
-          watermarkHandle: handle.trim() || undefined,
-          sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined,
-          character: toRequestCharacter(readCharacterSelection()),
-        },
+        buildProduceLocalBody(
+          { script, aspect, subStyle, mood, withVoice, withMusic, cta, handle, sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined, character: toRequestCharacter(readCharacterSelection()) },
+          fresh ? { sceneStyle: ad.plan.sceneStyle, mix: ad.plan.mix } : undefined
+        ),
         intentKey.current
       );
       if (!mounted.current) return;
@@ -586,6 +620,10 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                     </div>
                   </div>
                   <CharacterPicker cfg={cfgRef.current} compact disabled={busy} />
+                  <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
+                    <input type="checkbox" checked={useAgents} onChange={(e) => { setUseAgents(e.target.checked); patchSharedCreatePrefs({ useAgents: e.target.checked }); }} disabled={busy} className="w-5 h-5 mt-0.5 accent-vf-accent" />
+                    <span>Usar Director y Productor IA<span className="block text-xs text-vf-muted">Sugieren las escenas que dejes sin elegir y la voz, la música y la mezcla. Lo que elijas tú manda siempre.</span></span>
+                  </label>
                   <label className="flex items-center gap-3 min-h-11 text-sm cursor-pointer">
                     <input type="checkbox" checked={withMusic} onChange={(e) => setWithMusic(e.target.checked)} disabled={busy} className="w-5 h-5 accent-vf-accent" />
                     Música de fondo (sintética, sin derechos)
@@ -613,8 +651,9 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   {planError && <p role="alert" className="text-sm text-vf-danger">{planError}</p>}
                   {!planError && planScenes.length === 0 && <p className="text-sm text-vf-muted">Escribe tu guion y aquí aparecerán sus escenas.</p>}
                   {planScenes.length > 0 && (
-                    <ScenePlanEditor scenes={planScenes} edits={edits} onEdits={setEdits} script={script.trim()} aspect={aspect} mood={mood} disabled={busy} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current} onUploadingChange={setSceneUploading} />
+                    <ScenePlanEditor scenes={planScenes} edits={edits} onEdits={setEdits} script={script.trim()} aspect={aspect} mood={mood} disabled={busy} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current} onUploadingChange={setSceneUploading} suggested={agentsData ? stillSuggested(edits, agentsData.applied, agentsData.filled) : undefined} />
                   )}
+                  {agentsNote && <p className="text-xs text-vf-muted">{agentsNote}</p>}
                 </div>
               )}
 

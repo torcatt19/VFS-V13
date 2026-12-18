@@ -199,3 +199,54 @@ test('buildSceneOverrides: solo las escenas tocadas van como ajuste; el resto es
   assert.deepEqual(buildSceneOverrides(edits, [false, false, false, true]), [null, null, null, { kind: 'text' }], 'elegir «solo texto» a propósito cuenta');
   assert.deepEqual(buildSceneOverrides([{ source: 'upload' }], [true]), undefined, 'una subida a medias no es un ajuste');
 });
+
+test('buildProduceLocalBody con useAgents:false es idéntico al cuerpo de siempre', async () => {
+  const { buildProduceLocalBody } = await import('./createVideoView.ts');
+  const media = [{ kind: 'stock' as const, query: 'mar' }, null];
+  const state = { script: ' Hola mundo. Segunda frase aquí. ', aspect: '9:16' as const, subStyle: 'hormozi' as const, mood: 'auto' as const, withVoice: true, withMusic: false, cta: ' Sigue ', handle: ' @yo ', sceneMedia: media, character: { id: 'c1', mode: 'auto' as const } };
+  const expected = {
+    title: 'Hola mundo. Segunda frase aquí.', script: 'Hola mundo. Segunda frase aquí.', aspectRatio: '9:16', subtitleStyle: 'hormozi', visualMood: 'auto',
+    voiceProvider: 'auto', music: 'none', ctaText: 'Sigue', watermarkHandle: '@yo', sceneMedia: media, character: { id: 'c1', mode: 'auto' },
+  };
+  assert.deepEqual(buildProduceLocalBody(state), expected);
+  assert.deepEqual(buildProduceLocalBody(state, undefined), expected);
+  assert.deepEqual(Object.keys(buildProduceLocalBody(state)).sort(), Object.keys(expected).sort());
+});
+
+test('buildProduceLocalBody con plan de agentes añade sceneStyle, audioMix y lo no fijado; respeta lo fijado', async () => {
+  const { buildProduceLocalBody } = await import('./createVideoView.ts');
+  const base = { script: 'Hola mundo. Segunda frase aquí.', aspect: '9:16' as const, subStyle: 'hormozi' as const, mood: 'auto' as const, withVoice: true, withMusic: true, cta: '', handle: '', sceneMedia: undefined, character: undefined };
+  const agents = {
+    sceneStyle: [{ motion: 'zoom_in' as const }, {}],
+    mix: { voiceId: 'v1', voiceProvider: 'edge_tts', subtitleStyle: 'gaming', music: 'cinematic', musicVolume: 0.2, sfxByScene: ['boom' as const, 'none' as const], audioMix: { loudnessTarget: -14, musicDuckDb: -6 }, source: 'ai' as const },
+  };
+  const b = buildProduceLocalBody(base, agents) as unknown as Record<string, unknown>;
+  assert.deepEqual(b.sceneStyle, [{ motion: 'zoom_in', sfx: 'boom' }, { sfx: 'none' }]);
+  assert.deepEqual(b.audioMix, { loudnessTarget: -14, musicDuckDb: -6 });
+  assert.equal(b.voiceId, 'v1');
+  assert.equal(b.musicMood, 'cinematic');
+  assert.equal(b.musicVolume, 0.2);
+  assert.equal(b.subtitleStyle, 'gaming', 'el estilo por defecto no está fijado por la persona');
+  assert.equal(b.visualMood, 'auto', 'el Productor nunca toca visualMood');
+  const locked = buildProduceLocalBody({ ...base, subStyle: 'cinema', withMusic: false, withVoice: false }, agents) as unknown as Record<string, unknown>;
+  assert.equal(locked.subtitleStyle, 'cinema');
+  assert.equal(locked.music, 'none');
+  assert.equal(locked.musicMood, undefined);
+  assert.equal(locked.voiceId, undefined);
+});
+
+test('sugerencias del Director: solo rellenan escenas sin tocar y se marcan mientras no se editen', async () => {
+  const { applyAgentSuggestions, stillSuggested } = await import('./createVideoView.ts');
+  const edits = [emptyEdit(), { source: 'stock' as const, query: 'a' }, emptyEdit()];
+  const media = [{ kind: 'ai' as const, prompt: 'p' }, { kind: 'ai' as const, prompt: 'z' }, { kind: 'auto' as const }];
+  const suggested = [true, true, false];
+  const out = applyAgentSuggestions(edits, media, suggested);
+  assert.deepEqual(out[0], { source: 'ai', prompt: 'p' });
+  assert.equal(out[1], edits[1], 'lo tocado por la persona no se pisa');
+  assert.equal(out[2], edits[2]);
+  const filled = suggested.map((s, i) => s && out[i] !== edits[i]);
+  assert.deepEqual(filled, [true, false, false]);
+  assert.deepEqual(stillSuggested(out, out, filled), [true, false, false]);
+  const edited = [{ source: 'ai' as const, prompt: 'otro' }, out[1], out[2]];
+  assert.deepEqual(stillSuggested(edited, out, filled), [false, false, false]);
+});

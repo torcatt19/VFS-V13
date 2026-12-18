@@ -26,18 +26,25 @@ interface Props {
   onBumpVariant?: (scene: number) => void;
   /** El paquete generativo (Kaggle) es del Modo IA; el modo fácil lo oculta. */
   showGenerative?: boolean;
+  /** Escenas que rellenó el Director IA y la persona aún no cambió. */
+  suggested?: boolean[];
 }
 
 /**
  * Lista de escenas con su fuente (subir, stock, IA…), avisos y, opcionalmente, «otra toma» y el paquete generativo.
  * Lo comparten Modo IA y Modo fácil: construye sus ajustes con buildSceneMedia / buildSceneOverrides (createVideoView).
  */
-export function ScenePlanEditor({ scenes, edits, onEdits, script, aspect, mood, disabled, aiAvailable, aiImageAvailable = false, stickmanAvailable = false, getConfig, onUploadingChange, variants, onBumpVariant, showGenerative = true }: Props) {
+export function ScenePlanEditor({ scenes, edits, onEdits, script, aspect, mood, disabled, aiAvailable, aiImageAvailable = false, stickmanAvailable = false, getConfig, onUploadingChange, variants, onBumpVariant, showGenerative = true, suggested }: Props) {
   const [uploading, setUploading] = useState(false);
   const warnings = sceneWarnings(edits, aiAvailable, aiImageAvailable);
   return (
     <>
       <SceneEditor scenes={scenes} edits={edits} onChange={onEdits} disabled={disabled} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={stickmanAvailable} getConfig={getConfig} onUploadingChange={(u) => { setUploading(u); onUploadingChange?.(u); }} />
+      {suggested?.some(Boolean) && (
+        <ul className="text-xs text-vf-accent space-y-0.5" aria-label="Sugerencias del Director IA">
+          {suggested.map((s, i) => (s ? <li key={i}>Escena {i + 1}: sugerido por el Director IA</li> : null))}
+        </ul>
+      )}
       {onBumpVariant && (
         <div className="space-y-1" aria-label="Otra toma por escena">
           <p className="text-xs text-vf-muted">¿No te convence el vídeo de una escena? Pide otra toma: se busca una opción distinta.</p>

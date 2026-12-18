@@ -1,6 +1,6 @@
 ﻿// Logica pura del panel "Crear video" (sin React ni red). Se prueba con node --test.
 // Principio: el usuario solo ve opciones que SI se pueden usar con lo que eligio antes (tipo -> motor -> duracion).
-import type { EngineRecommendation, SceneSourceReport } from './enginesClient.ts';
+import type { AgentSceneStyle, AgentsMix, AgentsPlanResponse, EngineRecommendation, ProduceLocalBody, SceneSourceReport } from './enginesClient.ts';
 
 export type CreateKind = 't2v' | 'i2v';
 export type CreateAspect = '9:16' | '16:9';
@@ -394,4 +394,70 @@ export function parseScriptPrefs(raw: string | null | undefined): ScriptPrefs {
   };
 }
 
+// ── Agentes IA en el Modo IA ─────────────────────────────────────────────────────────────────────────────────────────
+
+export interface ProduceLocalState {
+  script: string; aspect: CreateAspect; subStyle: ScriptSubtitleStyle; mood: ScriptMood; withVoice: boolean; withMusic: boolean;
+  cta: string; handle: string; sceneMedia: SceneMediaItem[] | undefined; character: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' } | undefined;
+}
+export interface ProduceAgents { sceneStyle: AgentSceneStyle[]; mix: AgentsMix }
+
+const BODY_SUBTITLES = ['hormozi', 'minimalist', 'gaming', 'cinema'];
+const BODY_MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
+const BODY_PROVIDERS = ['edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'];
+
+/** Cuerpo de submitProduceLocal. Sin `agents` es exactamente el de siempre; con ellos solo AÑADE campos y respeta lo fijado por la persona. */
+export function buildProduceLocalBody(s: ProduceLocalState, agents?: ProduceAgents): ProduceLocalBody {
+  const script = s.script.trim();
+  const body: ProduceLocalBody = {
+    title: script.slice(0, 60),
+    script,
+    aspectRatio: s.aspect,
+    subtitleStyle: s.subStyle,
+    visualMood: s.mood,
+    voiceProvider: s.withVoice ? 'auto' : 'none',
+    music: s.withMusic ? 'auto' : 'none',
+    ctaText: s.cta.trim() || undefined,
+    watermarkHandle: s.handle.trim() || undefined,
+    sceneMedia: s.sceneMedia,
+    character: s.character,
+  };
+  if (!agents) return body;
+  const { mix } = agents;
+  body.sceneStyle = agents.sceneStyle.map((st, i) => ({ ...st, ...(mix.sfxByScene[i] ? { sfx: mix.sfxByScene[i] } : {}) }));
+  body.audioMix = { ...mix.audioMix };
+  // Fijado por la persona: subtítulos distintos del defecto, música/voz apagadas.
+  if (s.subStyle === DEFAULT_SCRIPT_PREFS.subStyle && mix.subtitleStyle && BODY_SUBTITLES.includes(mix.subtitleStyle)) body.subtitleStyle = mix.subtitleStyle as ProduceLocalBody['subtitleStyle'];
+  if (s.withVoice && mix.voiceId) {
+    body.voiceId = mix.voiceId;
+    if (mix.voiceProvider && BODY_PROVIDERS.includes(mix.voiceProvider)) body.voiceProvider = mix.voiceProvider as ProduceLocalBody['voiceProvider'];
+  }
+  if (s.withVoice && mix.voiceRate !== undefined) body.voiceRate = mix.voiceRate;
+  if (s.withMusic) {
+    // La pista se elige con musicMood; visualMood (el tono de las imágenes) no se toca.
+    if (mix.music && BODY_MOODS.includes(mix.music)) body.musicMood = mix.music;
+    if (mix.musicVolume !== undefined) body.musicVolume = mix.musicVolume;
+  }
+  return body;
+}
+
+const isUntouched = (e: SceneEdit | undefined): boolean => !e || (e.source === 'text' && !e.query && !e.prompt && !e.uploadUrl);
+
+/** Rellena con lo que sugirió el Director SOLO las escenas que la persona no ha tocado. */
+export function applyAgentSuggestions(edits: SceneEdit[], media: AgentsPlanResponse['sceneMedia'], suggested: boolean[]): SceneEdit[] {
+  return edits.map((e, i) => {
+    const m = media[i];
+    if (!suggested[i] || !m || !isUntouched(e)) return e;
+    if (m.kind === 'stock') return { source: 'stock', ...(m.query ? { query: m.query } : {}) };
+    if (m.kind === 'ai' || m.kind === 'ai_image' || m.kind === 'auto') return { source: m.kind, ...(m.prompt ? { prompt: m.prompt } : {}) };
+    return e;
+  });
+}
+
+const sameEdit = (a: SceneEdit | undefined, b: SceneEdit | undefined): boolean => !!a && !!b && a.source === b.source && (a.query ?? '') === (b.query ?? '') && (a.prompt ?? '') === (b.prompt ?? '') && (a.uploadUrl ?? '') === (b.uploadUrl ?? '');
+
+/** Escenas que siguen como las dejó el Director (si la persona las cambia, deja de ponerse «sugerido»). */
+export function stillSuggested(current: SceneEdit[], applied: SceneEdit[], suggested: boolean[]): boolean[] {
+  return suggested.map((s, i) => s && !isUntouched(applied[i]) && sameEdit(current[i], applied[i]));
+}
 
