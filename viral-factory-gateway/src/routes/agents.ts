@@ -178,6 +178,14 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map((j) => j()));
     notes.sort();
 
+    // Evidencia de la preflight (antes de exportar): las escenas que ya aprobó la visión no se reenvían.
+    const pf = (result.preflight && typeof result.preflight === 'object' ? (result.preflight as { scenes?: unknown }).scenes : undefined);
+    const priorVision = Array.isArray(pf)
+      ? (pf as Array<{ scene?: unknown; ok?: unknown; score?: unknown; visionChecked?: unknown }>)
+        .filter((x) => x && x.ok === true && x.visionChecked === true && Number.isInteger(x.scene) && Number.isFinite(Number(x.score)))
+        .map((x) => ({ scene: x.scene as number, score: Number(x.score) }))
+      : undefined;
+
     let report;
     try {
       const transcribe = inspectorDeps.transcribe ?? (async (vp: string) => {
@@ -191,6 +199,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
         scenes: tlScenes.map((s) => ({ text: String(s.narration ?? ''), durationSec: Number(s.durationSec) || 0 })),
         character: !!result.character,
         clipFlags, notes, transcribe,
+        priorVision,
         trace: { agent: 'inspector', licenseId, jobId },
       }, inspectorDeps.probe ?? createMediaProbe(ffmpegBin));
     } catch (err) {

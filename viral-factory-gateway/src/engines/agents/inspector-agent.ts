@@ -78,13 +78,16 @@ export interface InspectInput {
   /** Avisos que se copian a evidence.notes (p. ej. escenas cuyo clip no se pudo medir). */
   notes?: string[];
   trace?: AgentTrace;
+  /** Escenas ya verificadas con visión en la preflight (antes de exportar): no se vuelven a enviar a la visión; su puntuación cuenta en la media. */
+  priorVision?: Array<{ scene: number; score: number }>;
   /** Solo se usa con VF_INSPECTOR_TRANSCRIBE=on: devuelve el texto que dice la voz del vídeo final. */
   transcribe?: (videoPath: string) => Promise<string | undefined>;
 }
 
-interface VisionFrame { scene: number; score: number; issues: InspectionIssue[] }
+export interface VisionFrame { scene: number; score: number; issues: InspectionIssue[] }
 
-function buildVisionValidator(allowed: Set<number>): (raw: unknown) => VisionFrame[] | null {
+/** Valida una respuesta de visión: exige el eco `framesSeen` y solo acepta las escenas de `allowed`. Lo reutiliza la preflight. */
+export function buildVisionValidator(allowed: Set<number>): (raw: unknown) => VisionFrame[] | null {
   return (raw) => {
     // El router recorta imágenes o reintenta sin ellas: sin eco correcto de framesSeen el lote se descarta.
     if (Number((raw as { framesSeen?: unknown })?.framesSeen) !== allowed.size) return null;
@@ -148,7 +151,8 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
   const meta: AgentCallMeta[] = [];
   const visionOn = env.VF_INSPECTOR_VISION !== 'off' && llm.vision();
   if (visionOn && input.scenes.length) {
-    const picks = pickKeyframeTimes(input.scenes, MAX_FRAMES);
+    const prior = new Set((input.priorVision ?? []).map((p) => p.scene));
+    const picks = pickKeyframeTimes(input.scenes, MAX_FRAMES).filter((p) => !prior.has(p.scene));
     const cap = durationSec !== undefined ? Math.max(0, durationSec - 0.1) : Infinity;
     const images: LabeledImageInput[] = [];
     for (const p of picks) {
@@ -161,7 +165,8 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
       + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
       + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
       + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
-    const scores: number[] = [];
+    const scores: number[] = (input.priorVision ?? []).filter((p) => Number.isInteger(p.scene) && p.scene >= 0 && p.scene < input.scenes.length && Number.isFinite(p.score)).map((p) => p.score);
+    if (scores.length) { usedAi = true; (evidence.notes ??= []).push(`visión: ${scores.length} escena(s) ya verificadas en la preflight, no se reenvían`); }
     // El router acepta pocas imágenes por llamada (groq 2): lotes de 2, una llamada por lote (≤ 4 llamadas, 30 s cada una).
     for (let k = 0; k < images.length; k += BATCH) {
       const batch = images.slice(k, k + BATCH);

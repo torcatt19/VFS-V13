@@ -196,6 +196,8 @@ export interface SceneSourceReport {
   attempts?: Array<{ step: LadderStep; ok: boolean; reason?: string }>;
   /** Control de calidad de la imagen (solo imagen IA): nitidez medida, avisos, si se regeneró y el encuadre usado. */
   qc?: { sharpness: number; flags: string[]; regenerated: boolean; layout: 'cover' | 'fit_blur'; depth?: 'depth_anything_v2_small' | 'pseudo' };
+  /** Solo con finishPreset 'social_pro': puntuación 0-100 de relevancia del stock elegido (título + ruta, orientación, resolución). */
+  relevance?: { score: number; title?: string };
 }
 
 export type LadderStep = 'ai_video' | 'ai_image' | 'stock' | 'stickman' | 'text';

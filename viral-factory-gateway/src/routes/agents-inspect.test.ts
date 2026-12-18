@@ -149,3 +149,25 @@ test('segunda llamada devuelve la inspección guardada sin llamar al LLM; ?force
   assert.equal(forced.json.cached, undefined);
 });
 let store: Map<string, any> | undefined;
+
+test('preflight previa: las escenas ya verificadas con visión no se reenvían y su puntuación cuenta', async () => {
+  const seen: number[][] = [];
+  setAgentLlmForTests({
+    available: () => true, vision: () => true,
+    async json<T>(p: { validate: (r: unknown) => T | null; images?: Array<{ label: string }> }) {
+      const labels = (p.images ?? []).map((i) => Number(i.label.replace('escena ', '')));
+      seen.push(labels);
+      const data = p.validate({ framesSeen: labels.length, frames: labels.map((scene) => ({ scene, score: 60, issues: [] })) });
+      return data === null ? null : { data, meta };
+    },
+  });
+  const job = makeJob();
+  (job.result as Record<string, unknown>).preflight = { scenes: [{ scene: 0, ok: true, reasons: [], score: 100, visionChecked: true }, { scene: 1, ok: false, reasons: ['off_topic'], score: 10, visionChecked: true }], retried: [], usedAi: true };
+  const { post } = await setup(job);
+  const r = await post('J1');
+  assert.equal(r.status, 200);
+  assert.deepEqual(seen, [[1]], 'solo la escena 1 (no aprobada en la preflight) va a visión');
+  assert.equal(r.json.inspection.usedAi, true);
+  assert.ok(r.json.inspection.evidence.notes.some((n: string) => /ya verificadas en la preflight/.test(n)));
+  assert.equal(r.json.inspection.evidence.framesChecked, 1);
+});

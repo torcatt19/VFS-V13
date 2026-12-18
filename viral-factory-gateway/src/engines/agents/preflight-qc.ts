@@ -1,0 +1,258 @@
+// Preflight de calidad ANTES de exportar (acabado `social_pro`): con los medios ya resueltos revisa cada escena
+//  1) técnica (assessClip: negro, estático, ilegible) en los clips que están en disco,
+//  2) opcional, visión: 1 fotograma central contra la frase (lotes de 2, ≤ 4 llamadas por vídeo, misma validación framesSeen que el Inspector),
+//  3) un único re-resolve selectivo por escena que falla (lo decide quien llama: siguiente candidato → variante+1 → siguiente ruta).
+// Los resultados se guardan en data/qc-cache.json (clave sha256(mediaUrl + frase), 7 días). Nunca bloquea el render: solo informa.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { LabeledImageInput } from '../ai/router.js';
+import type { ClipQcReport } from '../render/clip-qc.js';
+import { buildVisionValidator, type MediaProbe, type VisionFrame } from './inspector-agent.js';
+import type { AgentLlm, AgentTrace } from './types.js';
+
+const GATEWAY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+export const QC_CACHE_TTL_MS = 7 * 24 * 3600 * 1000;
+export const QC_CACHE_MAX = 2000;
+export const PREFLIGHT_MAX_VISION_CALLS = 4;
+const VISION_BATCH = 2;
+/** Una escena con visión por debajo de esto se considera fuera de tema. */
+const MIN_VISION_SCORE = 40;
+const BLOCKING_FLAGS = new Set(['unreadable', 'no_video_stream', 'too_short', 'mostly_black', 'static']);
+
+export const qcKey = (mediaUrl: string, sceneText: string): string => crypto.createHash('sha256').update(`${mediaUrl}${sceneText}`).digest('hex');
+
+export interface QcCacheEntry { at: number; ok: boolean; reasons: string[]; score: number; vision: boolean }
+
+/** Caché persistente acotada: escritura atómica (tmp + rename), TTL y tope de entradas (se expulsan las más antiguas). */
+export class QcCache {
+  private map: Map<string, QcCacheEntry> | null = null;
+  private dirty = false;
+  constructor(private readonly file: string = path.join(GATEWAY_ROOT, 'data', 'qc-cache.json'), private readonly opts: { ttlMs?: number; max?: number; now?: () => number } = {}) {}
+  private now(): number { return (this.opts.now ?? Date.now)(); }
+  private load(): Map<string, QcCacheEntry> {
+    if (this.map) return this.map;
+    const m = new Map<string, QcCacheEntry>();
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as { entries?: Record<string, QcCacheEntry> };
+      for (const [k, v] of Object.entries(raw.entries ?? {})) {
+        if (v && typeof v.at === 'number' && typeof v.ok === 'boolean' && Array.isArray(v.reasons) && Number.isFinite(v.score)) m.set(k, { at: v.at, ok: v.ok, reasons: v.reasons.map(String), score: v.score, vision: !!v.vision });
+      }
+    } catch { /* sin caché o ilegible: se empieza vacía */ }
+    this.map = m;
+    return m;
+  }
+  get(key: string): QcCacheEntry | undefined {
+    const m = this.load();
+    const e = m.get(key);
+    if (!e) return undefined;
+    if (this.now() - e.at > (this.opts.ttlMs ?? QC_CACHE_TTL_MS)) { m.delete(key); this.dirty = true; return undefined; }
+    return e;
+  }
+  set(key: string, e: Omit<QcCacheEntry, 'at'>): void {
+    const m = this.load();
+    m.delete(key);
+    m.set(key, { ...e, at: this.now() });
+    const max = this.opts.max ?? QC_CACHE_MAX;
+    while (m.size > max) { const oldest = m.keys().next().value as string | undefined; if (oldest === undefined) break; m.delete(oldest); }
+    this.dirty = true;
+  }
+  /** Guarda en disco si hubo cambios; un fallo de escritura nunca rompe el render. */
+  flush(): void {
+    if (!this.dirty || !this.map) return;
+    const tmp = `${this.file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, entries: Object.fromEntries(this.map) }));
+      fs.renameSync(tmp, this.file);
+      this.dirty = false;
+    } catch { try { fs.rmSync(tmp, { force: true }); } catch { /* nada */ } }
+  }
+}
+
+let defaultCache: QcCache | null = null;
+/** Caché compartida del proceso. `VF_QC_CACHE_FILE` cambia el archivo (los tests no tocan data/). */
+export function getDefaultQcCache(): QcCache { return (defaultCache ??= new QcCache(process.env.VF_QC_CACHE_FILE || undefined)); }
+
+export interface PreflightSceneInput {
+  /** 0-based, igual que el Inspector. */
+  index: number;
+  text: string;
+  durationSec: number;
+  kind: 'text' | 'image' | 'video';
+  /** URL del medio. */
+  url?: string;
+  /** URL estable para la clave de la caché (p. ej. la del stock original: la copia local cambia en cada descarga). Por defecto, `url`. */
+  cacheUrl?: string;
+  /** Archivo local si el medio está en disco; sin él (solo remoto) la escena no se revisa. */
+  file?: string | null;
+  /** Foto o imagen fija: no se mide movimiento. */
+  isImage?: boolean;
+  /** Relevancia 0-100 del ranking (undefined = no medida): decide qué escenas pasan primero a visión. */
+  relevance?: number;
+  /** false = medio del usuario o tarjeta: se revisa y se informa, pero no se re-resuelve. */
+  retryable?: boolean;
+}
+
+export interface PreflightSceneResult { scene: number; ok: boolean; reasons: string[]; score: number; /** La visión validó esta escena (la inspección posterior no la reenvía). */ visionChecked?: boolean }
+export interface PreflightResult { scenes: PreflightSceneResult[]; retried: number[]; usedAi: boolean; visionCalls: number; notes: string[] }
+
+export interface PreflightDeps {
+  llm: AgentLlm;
+  assessClip: (file: string, opts: { ffmpegBin?: string; timeoutMs?: number }) => Promise<ClipQcReport>;
+  probe: Pick<MediaProbe, 'frameJpeg'>;
+  cache?: QcCache;
+  ffmpegBin?: string;
+  env?: NodeJS.ProcessEnv;
+  trace?: AgentTrace;
+  maxVisionCalls?: number;
+  say?: (state: 'working' | 'done' | 'rules' | 'error', text: string) => void;
+  /** Un único intento por escena que falla: devuelve el medio nuevo (ya aplicado por quien llama) o null. */
+  reResolve?: (index: number, reasons: string[]) => Promise<PreflightSceneInput | null>;
+}
+
+interface Pending { input: PreflightSceneInput; tech: { reasons: string[]; ok: boolean; clipSec?: number }; res: PreflightSceneResult }
+
+const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
+
+async function technical(input: PreflightSceneInput, deps: PreflightDeps): Promise<{ reasons: string[]; ok: boolean; score: number; clipSec?: number; remote?: boolean }> {
+  if (input.kind === 'text') return { reasons: [], ok: true, score: 100 };
+  if (!input.file) return { reasons: ['remote_not_checked'], ok: true, score: 100, remote: true };
+  if (input.isImage || input.kind === 'image') return { reasons: [], ok: true, score: 100 };
+  let report: ClipQcReport;
+  try { report = await deps.assessClip(input.file, { ffmpegBin: deps.ffmpegBin, timeoutMs: 60_000 }); } catch { return { reasons: ['qc_unavailable'], ok: true, score: 100 }; }
+  const blocking = report.flags.filter((f) => BLOCKING_FLAGS.has(f));
+  const soft = report.flags.filter((f) => !BLOCKING_FLAGS.has(f));
+  const clipSec = report.metrics?.durationSec;
+  if (blocking.length) return { reasons: [...blocking, ...soft], ok: false, score: 0, clipSec };
+  return { reasons: soft, ok: true, score: soft.length ? 80 : 100, clipSec };
+}
+
+function visionPrompt(): string {
+  return 'Eres el control de calidad previo de un vídeo corto vertical. Recibes un fotograma por escena (etiquetado "escena N") y la frase que se narra encima. '
+    + 'Juzga SOLO lo que ves: ¿la imagen ilustra de forma razonable la frase? '
+    + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"off_topic|black|artifact|unreadable_text|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|none","detail":"frase corta"}]}]}. '
+    + 'score alto = la imagen encaja con la frase; off_topic: no tiene relación con lo que se dice (otro tema, otro lugar, un objeto al azar); black: casi negro; artifact: deformaciones graves. '
+    + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
+}
+
+/** Interpreta el resultado de visión de una escena: fuera de tema o negro grave = falla. */
+function judgeVision(f: VisionFrame): { ok: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  let fail = false;
+  for (const it of f.issues) {
+    if (it.kind === 'off_topic' && it.severity !== 'low') { fail = true; reasons.push(`off_topic${it.detail ? `: ${it.detail}` : ''}`.slice(0, 120)); }
+    else if (it.kind === 'black' && it.severity === 'high') { fail = true; reasons.push('black'); }
+    else if (it.kind === 'artifact' && it.severity === 'high') { fail = true; reasons.push('artifact'); }
+  }
+  if (!fail && f.score < MIN_VISION_SCORE) { fail = true; reasons.push(`low_vision_score:${f.score}`); }
+  return { ok: !fail, reasons };
+}
+
+export async function runPreflight(scenes: PreflightSceneInput[], deps: PreflightDeps): Promise<PreflightResult> {
+  const env = deps.env ?? process.env;
+  const maxCalls = deps.maxVisionCalls ?? PREFLIGHT_MAX_VISION_CALLS;
+  const visionWanted = env.VF_INSPECTOR_VISION !== 'off' && deps.llm.available() && deps.llm.vision();
+  const notes: string[] = [];
+  const results = new Map<number, PreflightSceneResult>();
+  let calls = 0;
+  let usedAi = false;
+  const say = (state: Parameters<NonNullable<PreflightDeps['say']>>[0], text: string) => { try { deps.say?.(state, text); } catch { /* el aviso nunca rompe la preflight */ } };
+
+  /** Paso técnico + caché de una escena. Devuelve lo que falta por hacer con visión (si algo). */
+  const stage = async (input: PreflightSceneInput): Promise<Pending | null> => {
+    const keyUrl = input.cacheUrl ?? input.url;
+    const key = keyUrl ? qcKey(keyUrl, input.text) : undefined;
+    const hit = key ? deps.cache?.get(key) : undefined;
+    // Un acierto de caché sirve si ya trae visión, o si hoy no hay visión que pedir, o si la escena ya falló.
+    if (hit && (hit.vision || !visionWanted || !hit.ok)) {
+      results.set(input.index, { scene: input.index, ok: hit.ok, reasons: hit.reasons, score: hit.score, ...(hit.vision ? { visionChecked: true } : {}) });
+      return null;
+    }
+    const t = await technical(input, deps);
+    const res: PreflightSceneResult = { scene: input.index, ok: t.ok, reasons: t.reasons, score: t.score };
+    results.set(input.index, res);
+    const needsVision = t.ok && !!input.file && input.kind !== 'text' && visionWanted;
+    if (!needsVision) { if (key && !t.remote) deps.cache?.set(key, { ok: res.ok, reasons: res.reasons, score: res.score, vision: false }); if (t.remote) notes.push(`escena ${input.index + 1}: medio solo remoto, sin revisar`); return null; }
+    return { input, tech: { reasons: t.reasons, ok: t.ok, clipSec: t.clipSec }, res };
+  };
+
+  /** Una llamada de visión para ≤ 2 escenas. Devuelve false si se agotó el cupo. */
+  const visionBatch = async (batch: Pending[]): Promise<boolean> => {
+    if (calls >= maxCalls || !batch.length) return false;
+    const images: LabeledImageInput[] = [];
+    const usable: Pending[] = [];
+    for (const p of batch) {
+      const dur = Math.max(0.1, Math.min(p.input.durationSec || 0, p.tech.clipSec ?? Infinity));
+      const t = p.input.isImage || p.input.kind === 'image' ? 0 : Math.round((dur / 2) * 1000) / 1000;
+      try {
+        const jpg = await deps.probe.frameJpeg(p.input.file as string, t, 384);
+        images.push({ label: `escena ${p.input.index}`, base64: jpg.toString('base64'), mimeType: 'image/jpeg' });
+        usable.push(p);
+      } catch { notes.push(`escena ${p.input.index + 1}: no se pudo extraer el fotograma`); }
+    }
+    if (!usable.length) return true;
+    calls++;
+    const nums = usable.map((p) => p.input.index);
+    const list = usable.map((p) => `- escena ${p.input.index}: «${p.input.text.slice(0, 160)}»`).join('\n');
+    let out: Awaited<ReturnType<AgentLlm['json']>> | null = null;
+    try {
+      out = await deps.llm.json<VisionFrame[]>({ system: visionPrompt(), user: `Hay ${usable.length} fotograma(s), uno por escena.\nFrases:\n${list}`, images, validate: buildVisionValidator(new Set(nums)), timeoutMs: 30000, trace: deps.trace });
+    } catch { out = null; }
+    if (!out) { notes.push(`visión: lote de escenas ${nums.map((n) => n + 1).join(', ')} sin respuesta válida`); return true; }
+    usedAi = true;
+    for (const f of out.data as VisionFrame[]) {
+      const p = usable.find((u) => u.input.index === f.scene);
+      if (!p) continue;
+      const j = judgeVision(f);
+      const res: PreflightSceneResult = { scene: f.scene, ok: j.ok, reasons: [...p.tech.reasons, ...j.reasons], score: f.score, visionChecked: true };
+      results.set(f.scene, res);
+      if (p.input.cacheUrl ?? p.input.url) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, p.input.text), { ok: res.ok, reasons: res.reasons, score: res.score, vision: true });
+    }
+    return true;
+  };
+
+  const runVision = async (pending: Pending[]) => {
+    // Primero lo más dudoso: relevancia más baja o desconocida (medios sin texto).
+    const sorted = [...pending].sort((a, b) => (a.input.relevance ?? -1) - (b.input.relevance ?? -1));
+    for (let k = 0; k < sorted.length; k += VISION_BATCH) {
+      if (!(await visionBatch(sorted.slice(k, k + VISION_BATCH)))) { notes.push(`visión: tope de ${maxCalls} llamadas; ${sorted.length - k} escena(s) sin revisar con visión`); break; }
+    }
+    // Las que no llegaron a la visión se guardan solo con su resultado técnico.
+    for (const p of pending) {
+      const r = results.get(p.input.index);
+      if (r && !r.visionChecked && (p.input.cacheUrl ?? p.input.url)) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, p.input.text), { ok: r.ok, reasons: r.reasons, score: r.score, vision: false });
+    }
+  };
+
+  say('working', `Preflight: revisando ${scenes.length} escenas antes de exportar`);
+  // Fase técnica: de 4 en 4 (FFmpeg ya usa varios hilos).
+  const pending: Pending[] = [];
+  for (let i = 0; i < scenes.length; i += 4) {
+    const chunk = await Promise.all(scenes.slice(i, i + 4).map((s) => stage(s)));
+    for (const p of chunk) if (p) pending.push(p);
+  }
+  await runVision(pending);
+
+  // Re-resolve selectivo: UN intento por escena que falla, en orden de escena; lo nuevo se revisa una sola vez y no se reintenta.
+  const retried: number[] = [];
+  if (deps.reResolve) {
+    for (const s of scenes) {
+      const r = results.get(s.index);
+      if (!r || r.ok || s.retryable === false || s.kind === 'text') continue;
+      say('working', `Escena ${s.index + 1}: ${r.reasons[0] ?? 'no pasa el control'}; buscando otro medio`);
+      let alt: PreflightSceneInput | null = null;
+      try { alt = await deps.reResolve(s.index, r.reasons); } catch { alt = null; }
+      if (!alt || alt.kind === 'text') { r.reasons = [...r.reasons, 'no_alternative']; continue; }
+      retried.push(s.index);
+      const p = await stage(alt);
+      if (p) await runVision([p]);
+    }
+  }
+  deps.cache?.flush();
+  const out = scenes.map((s) => results.get(s.index) ?? { scene: s.index, ok: true, reasons: [], score: 100 });
+  const bad = out.filter((r) => !r.ok).length;
+  say(usedAi ? 'done' : 'rules', `Preflight (${usedAi ? 'IA' : 'reglas'}): ${out.length - bad}/${out.length} escenas bien${retried.length ? `, ${retried.length} re-resuelta(s)` : ''}`);
+  return { scenes: out.map((r) => ({ ...r, score: clamp(r.score) })), retried, usedAi, visionCalls: calls, notes };
+}
