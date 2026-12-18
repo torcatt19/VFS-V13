@@ -47,6 +47,14 @@ export function ControlRoom() {
   useEffect(() => { setNow(Date.now()); }, [state.lastSeq]);
 
   const toggle = useCallback(() => setExpanded((v) => { saveExpanded(!v); return !v; }), []);
+  // Vista completa = modal: la página de debajo no se desplaza ni enseña sus barras (horizontal incluida) por encima.
+  useEffect(() => {
+    if (!expanded) return;
+    const root = document.documentElement;
+    const prev = root.style.overflow;
+    root.style.overflow = 'hidden';
+    return () => { root.style.overflow = prev; };
+  }, [expanded]);
   useEffect(() => {
     if (!expanded) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { saveExpanded(false); setExpanded(false); } };

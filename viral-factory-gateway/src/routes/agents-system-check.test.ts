@@ -69,3 +69,14 @@ test('la cache de la licencia A no se sirve a la licencia B', async () => {
   await get('', 'LA'); await get('', 'LB');
   assert.equal(calls.n, 2);
 });
+
+test('el Guardián emite en cada system-check, también cuando responde desde la caché', async () => {
+  const { get } = await setup();
+  await get('', 'LGCACHE');
+  const first = activityBus.since('LGCACHE', 0).filter((e) => e.agent === 'guardian').length;
+  await get('', 'LGCACHE');
+  const ev = activityBus.since('LGCACHE', 0).filter((e) => e.agent === 'guardian');
+  assert.ok(ev.length > first, 'la respuesta en caché también avisa a la Sala de control');
+  assert.match(ev[ev.length - 1].text, /Guardián/);
+  assert.equal(ev[ev.length - 1].state, 'done');
+});

@@ -193,10 +193,15 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     const licenseId = rec.licenseId;
     const now = inspectorDeps.systemCheck?.now ?? Date.now;
     const refresh = String((req.query as { refresh?: unknown } | undefined)?.refresh ?? '') === '1';
-    const hit = checkCache.get(licenseId);
-    if (!refresh && hit && now() - hit.at < SYSTEM_CHECK_TTL_MS) return hit.body;
-
     const say = (e: Parameters<typeof activityBus.emit>[0]) => { try { activityBus.emit(e); } catch { /* el bus nunca rompe la ruta */ } };
+    const hit = checkCache.get(licenseId);
+    if (!refresh && hit && now() - hit.at < SYSTEM_CHECK_TTL_MS) {
+      // También desde la caché: la Sala de control ve al Guardián en cada revisión.
+      const bad = hit.body.items.filter((i) => i.status !== 'ok').length;
+      say({ licenseId, agent: 'guardian', state: hit.body.source === 'ai' ? 'done' : 'rules', text: `Guardián (${hit.body.source === 'ai' ? 'IA' : 'reglas'}, revisión reciente): ${hit.body.items.length - bad} de ${hit.body.items.length} funcionan` });
+      return hit.body;
+    }
+
     say({ licenseId, agent: 'guardian', state: 'working', text: 'Revisando el estado del equipo' });
     try {
       const llm = getAgentLlm(deps);

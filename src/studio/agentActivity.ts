@@ -194,3 +194,62 @@ export function parseSseFrames(buffer: string): { events: ActivityEvent[]; rest:
   }
   return { events, rest };
 }
+
+// ---------- Conexión con el Gateway (decisiones puras; el hook solo ejecuta) ----------
+
+/** outdated = el Gateway responde pero no tiene la ruta (versión antigua: hay que reiniciarlo). */
+export type ActivityConnection = 'connecting' | 'live' | 'polling' | 'offline' | 'outdated' | 'no-license';
+export type FetchOutcome = 'ok' | 'unauthorized' | 'not-found' | 'rate-limited' | 'network';
+export type ConnectionMode = 'boot' | 'stream' | 'poll';
+
+export const POLL_MS = 3_000;
+export const STREAM_RETRY_MS = 4_000;
+export const BOOT_RETRY_MS = 9_000;
+export const RATE_LIMIT_BACKOFF_MS = 15_000;
+/** Mientras sondea, cada cuánto vuelve a probar el stream. */
+export const STREAM_REPROBE_MS = 30_000;
+
+/**
+ * Cabeceras del stream. Solo Authorization (permitida por el CORS del Gateway) y Accept (safelisted): cualquier otra,
+ * como Last-Event-ID, haría fallar la comprobación previa CORS desde el Studio. La reproducción la cubre ?after=N.
+ */
+export function activityStreamHeaders(token: string): { Authorization: string; Accept: string } {
+  return { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' };
+}
+
+export function outcomeFromStatus(status: number | undefined): FetchOutcome {
+  if (typeof status !== 'number') return 'network';
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 401 || status === 403) return 'unauthorized';
+  if (status === 404) return 'not-found';
+  if (status === 429) return 'rate-limited';
+  return 'network';
+}
+
+export interface ConnectionStep { connection: ActivityConnection; next: ConnectionMode | 'stop'; delayMs: number; failures: number }
+
+/**
+ * Siguiente paso tras un intento. `mode` es lo que se intentó; `failures` cuenta fallos seguidos del stream
+ * (con 2 o más se sondea); `sinceStreamTryMs` es el tiempo desde el último intento de stream (para volver a él).
+ */
+export function planConnection(a: { mode: ConnectionMode; outcome: FetchOutcome; failures: number; sinceStreamTryMs: number; current?: ActivityConnection }): ConnectionStep {
+  const { mode, outcome, failures } = a;
+  if (outcome === 'unauthorized') return { connection: 'no-license', next: 'stop', delayMs: 0, failures };
+  if (outcome === 'not-found') return { connection: 'outdated', next: 'stop', delayMs: 0, failures };
+  if (outcome === 'rate-limited') {
+    const fallback: ActivityConnection = mode === 'poll' ? 'polling' : mode === 'stream' ? 'live' : 'connecting';
+    return { connection: a.current ?? fallback, next: mode, delayMs: RATE_LIMIT_BACKOFF_MS, failures };
+  }
+  if (outcome === 'ok') {
+    if (mode === 'boot') return { connection: 'connecting', next: 'stream', delayMs: 0, failures };
+    if (mode === 'stream') return { connection: 'live', next: 'stream', delayMs: 0, failures: 0 };
+    if (a.sinceStreamTryMs >= STREAM_REPROBE_MS) return { connection: 'polling', next: 'stream', delayMs: 0, failures };
+    return { connection: 'polling', next: 'poll', delayMs: POLL_MS, failures };
+  }
+  // network
+  if (mode === 'boot') return { connection: 'offline', next: 'boot', delayMs: BOOT_RETRY_MS, failures };
+  if (mode === 'poll') return { connection: 'offline', next: 'poll', delayMs: POLL_MS, failures };
+  const f = failures + 1;
+  if (f >= 2) return { connection: a.current === 'polling' ? 'polling' : 'offline', next: 'poll', delayMs: 0, failures: f };
+  return { connection: 'offline', next: 'stream', delayMs: STREAM_RETRY_MS, failures: f };
+}

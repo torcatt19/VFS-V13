@@ -16,7 +16,7 @@
   font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;
 }
-.vfcr *, .vfcr *::before, .vfcr *::after { box-sizing: border-box; }
+.vfcr, .vfcr *, .vfcr *::before, .vfcr *::after { box-sizing: border-box; }
 
 /* Tono propio de cada agente (mismo reparto que el Studio: violeta dirige, rosa es audio, cian es lo visual, verde vigila). */
 .vfcr-hue-director  { --hue: #8B5CF6; --hue-soft: rgba(139, 92, 246, 0.28); }
@@ -116,8 +116,11 @@
     var(--cr-glass-deep);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
+/* Nada del contenido puede ensanchar la vista completa (sin barra horizontal). */
+.vfcr-overlay > *, .vfcr-stations > *, .vfcr-desk > * { min-width: 0; max-width: 100%; }
 .vfcr-top { display: flex; align-items: center; gap: 14px; }
 .vfcr-meta { font-size: 12px; color: var(--cr-muted); }
 .vfcr-meta strong { color: var(--cr-subtle); font-weight: 600; }
