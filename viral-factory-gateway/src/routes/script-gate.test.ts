@@ -5,6 +5,7 @@ import { loadGatewayConfig } from '../core/config.js';
 import { buildGatewayApp } from '../app.js';
 import { setAgentLlmForTests } from '../engines/agents/agent-runtime.js';
 import type { AgentLlm } from '../engines/agents/types.js';
+import { polishScriptCached, ScriptPolishCache, scriptPolishCache } from '../engines/render/script-polish-cache.js';
 
 const TOKEN = 'vf_script_gate_tok';
 const H = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
@@ -50,23 +51,77 @@ test("produce-local/plan: scriptPolish 'off' bloquea si hay meta; un guion limpi
   }
 });
 
-test('produce-local/plan: con IA se narra el guion reescrito (script.source ai)', async () => {
-  const GOOD = 'El mar al amanecer tiene un truco secreto. Su ruido baja el ritmo de tu mente. Guarda este vídeo y vuelve cuando lo necesites.';
-  const meta = { provider: 'fake', model: 'm', ms: 1, repaired: false };
-  setAgentLlmForTests({ available: () => true, vision: () => false, async json<T>(p: { validate: (r: unknown) => T | null }) { const d = p.validate({ narration: GOOD }); return d === null ? null : { data: d, meta }; } });
+const GOODN = 'El mar al amanecer tiene un truco secreto. Su ruido baja el ritmo de tu mente. Guarda este vídeo y vuelve cuando lo necesites.';
+const countingLlm = (raw: unknown, calls: { n: number }): AgentLlm => ({ available: () => true, vision: () => false, async json<T>(p: { validate: (r: unknown) => T | null }) { calls.n++; const d = p.validate(raw); return d === null ? null : { data: d, meta: { provider: 'fake', model: 'm', ms: 1, repaired: false } }; } });
+
+test('produce-local/plan: nunca llama a la IA; con instrucciones mezcladas limpia por reglas y avisa pendingRewrite', async () => {
+  const calls = { n: 0 };
+  setAgentLlmForTests(countingLlm({ narration: GOODN }, calls));
   const { app } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
   try {
-    const res = await app.inject({ method: 'POST', url: '/v1/render/produce-local/plan', headers: H, payload: { script: OWNER } });
+    const res = await app.inject({ method: 'POST', url: '/v1/render/produce-local/plan', headers: H, payload: { script: `Mostrar un amanecer con primeros planos. ${GOODN}` } });
     assert.equal(res.statusCode, 200, res.body);
     const j = res.json();
-    assert.equal(j.script.source, 'ai');
-    assert.equal(j.script.changed, true);
-    assert.match(JSON.stringify(j.plan), /truco secreto/);
-    assert.doesNotMatch(JSON.stringify(j.plan), /Mostrar|Narración/);
+    assert.equal(j.script.source, 'rules');
+    assert.equal(j.script.pendingRewrite, true);
+    assert.doesNotMatch(JSON.stringify(j.plan), /Mostrar/);
+    const clean = await app.inject({ method: 'POST', url: '/v1/render/produce-local/plan', headers: H, payload: { script: GOODN } });
+    assert.equal(clean.json().script.pendingRewrite, undefined);
+    assert.equal(calls.n, 0);
   } finally {
     setAgentLlmForTests(null);
     await app.close();
   }
+});
+
+test('produce-local: sin sceneMedia llama a la IA una vez y el segundo igual sale de la caché; con sceneMedia no llama', async () => {
+  scriptPolishCache.clear();
+  const calls = { n: 0 };
+  setAgentLlmForTests(countingLlm({ narration: GOODN }, calls));
+  const { app } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
+  try {
+    const post = (extra: Record<string, unknown>, key: string) => app.inject({ method: 'POST', url: '/v1/render/produce-local', headers: { ...H, 'idempotency-key': key }, payload: { script: OWNER, music: 'none', voiceProvider: 'none', ...extra } });
+    const r1 = await post({}, 'sg-1');
+    assert.equal(r1.statusCode, 202, r1.body);
+    assert.equal(r1.json().script.source, 'ai');
+    assert.equal(calls.n, 1);
+    const r2 = await post({}, 'sg-2');
+    assert.equal(r2.statusCode, 202, r2.body);
+    assert.equal(r2.json().script.source, 'ai');
+    assert.equal(calls.n, 1, 'segunda producción idéntica: caché');
+    // Los renders reales no hacen falta: se cancelan para que el proceso de prueba termine pronto.
+    for (const r of [r1, r2]) await app.inject({ method: 'POST', url: `/v1/render/jobs/${r.json().job.id}/cancel`, headers: H });
+    scriptPolishCache.clear();
+    calls.n = 0;
+    const r3 = await post({ sceneMedia: [{ kind: 'text' }, { kind: 'text' }, { kind: 'text' }] }, 'sg-3');
+    // OWNER solo tiene instrucciones: con reglas queda bloqueado y la IA no se consulta
+    assert.equal(r3.statusCode, 422, r3.body);
+    assert.equal(calls.n, 0);
+  } finally {
+    setAgentLlmForTests(null);
+    scriptPolishCache.clear();
+    await app.close();
+  }
+});
+
+test('caché: un resultado fallido (reglas o bloqueado) no se guarda; uno de IA sí', async () => {
+  const cache = new ScriptPolishCache(2);
+  const failing: AgentLlm = { available: () => true, vision: () => false, async json() { return null; } };
+  const r1 = await polishScriptCached(failing, 'lic', `Mostrar un amanecer. ${GOODN}`, {}, cache);
+  assert.equal(r1.source, 'rules');
+  assert.equal(cache.size, 0);
+  const r2 = await polishScriptCached(failing, 'lic', OWNER, {}, cache);
+  assert.ok(r2.blocked);
+  assert.equal(cache.size, 0);
+  const calls = { n: 0 };
+  const good = countingLlm({ narration: GOODN }, calls);
+  await polishScriptCached(good, 'lic', OWNER, {}, cache);
+  await polishScriptCached(good, 'lic', OWNER, {}, cache);
+  assert.equal(calls.n, 1);
+  assert.equal(cache.size, 1);
+  await polishScriptCached(good, 'otra', OWNER, {}, cache);
+  await polishScriptCached(good, 'otra', OWNER + ' x', {}, cache);
+  assert.equal(cache.size, 2, 'FIFO acotada');
 });
 
 test('director/brief: texto mixto con IA -> la narración se pule por polishScript (y sin IA solo se quitan las órdenes)', async () => {

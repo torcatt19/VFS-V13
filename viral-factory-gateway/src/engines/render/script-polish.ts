@@ -17,6 +17,9 @@ export const META_RESIDUE = new RegExp(
   [
     // escena: solo en uso de producción («escena 3», «cambio de escena», «escena inicial/final», «la escena muestra…»)
     '\\bescenas?\\s+(?:\\d+|inicial|final|de\\s+(?:apertura|cierre|introducci[oó]n|transici[oó]n)|muestra|muestran|debe|deben)\\b',
+    '\\bescenas?\\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|primera|segunda|tercera|cuarta|quinta)\\b',
+    '^\\W*escenas?\\s*[:\\-–—]',
+    '\\b(?:en|de)\\s+(?:esta|la\\s+siguiente|la\\s+primera|la\\s+[uú]ltima)\\s+escena\\b',
     '\\b(?:cambios?|cortes?)\\s+de\\s+escena\\b',
     '\\b(?:en|de)\\s+(?:la|cada)\\s+escena\\s+(?:se\\s+)?(?:muestra|mostrar|ver[aá]|aparece|con\\s+(?:un|una|plano))',
     // plano / toma

@@ -113,6 +113,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [handle, setHandle] = useState(prefs0.current.handle);
   const [planScenes, setPlanScenes] = useState<PlanScene[]>([]);
   const [planError, setPlanError] = useState<string | null>(null);
+  const [pendingRewrite, setPendingRewrite] = useState(false);
   const [edits, setEdits] = useState<SceneEdit[]>([]);
   const [useAgents, setUseAgents] = useState(prefs0.current.useAgents);
   // Informe del equipo: «Corregir con el Inspector» solo ajusta las escenas; rehacer (y gastar) lo decide la persona con «Producir».
@@ -312,6 +313,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   useEffect(() => {
     if (mode !== 'script' || !online || script.trim().length < 4) {
       setPlanScenes([]);
+      setPendingRewrite(false);
       setPlanError(null);
       setAgentsData(null);
       setAgentsNote(null);
@@ -324,6 +326,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
         const plan = await previewScenePlan(cfgRef.current, script.trim(), mood);
         if (!live || !mounted.current) return;
         setPlanScenes(plan.scenes);
+        setPendingRewrite(plan.pendingRewrite === true);
         setEdits(resizeEdits(editsRef.current, plan.scenes.length));
         setPlanError(null);
         editsRef.current = resizeEdits(editsRef.current, plan.scenes.length);
@@ -719,6 +722,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   <h2 className="text-sm font-semibold text-vf-subtle">3 · Escenas e imágenes</h2>
                   {planError && <p role="alert" className="text-sm text-vf-danger">{planError}</p>}
                   {!planError && planScenes.length === 0 && <p className="text-sm text-vf-muted">Escribe tu guion y aquí aparecerán sus escenas.</p>}
+                  {planScenes.length > 0 && pendingRewrite && <p className="text-xs text-vf-muted">La IA pulirá este guion al producir (gancho, ritmo y cierre).</p>}
                   {planScenes.length > 0 && (
                     <ScenePlanEditor scenes={planScenes} edits={edits} onEdits={setEdits} script={script.trim()} aspect={aspect} mood={mood} disabled={busy} aiAvailable={aiAvailable} aiImageAvailable={aiImageAvailable} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current} onUploadingChange={setSceneUploading} suggested={agentsData ? stillSuggested(edits, agentsData.applied, agentsData.filled) : undefined} />
                   )}

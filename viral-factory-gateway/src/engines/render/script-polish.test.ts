@@ -24,7 +24,7 @@ const GOOD = 'El mar al amanecer tiene un truco secreto. Su ruido baja el ritmo 
 test('META_RESIDUE: una frase normal pasa; la del dueño se detecta', () => {
   assert.equal(META_RESIDUE.test('El agua de este lago es tan clara que parece un espejo.'), false);
   assert.equal(META_RESIDUE.test('Muestra datos sorprendentes con primeros planos.'), true);
-  for (const s of ['Mostrar un amanecer', 'Explicar por qué sube el mar', 'Narración en español', 'utilizar imágenes de olas', 'con voz en off', 'añade subtítulos grandes', 'un plano general del puerto', 'transiciones rápidas', 'usa b-roll de la ciudad', 'encuadre vertical', 'la cámara lenta', 'Escena 3: el puerto', 'Narrador en español, tono cálido', 'con un narrador joven']) {
+  for (const s of ['Mostrar un amanecer', 'Explicar por qué sube el mar', 'Narración en español', 'utilizar imágenes de olas', 'con voz en off', 'añade subtítulos grandes', 'un plano general del puerto', 'transiciones rápidas', 'usa b-roll de la ciudad', 'encuadre vertical', 'la cámara lenta', 'Escena 3: el puerto', 'Escena uno: amanecer', 'Escena primera, el mar', 'Escena: el puerto', 'Escena 1 - olas', 'En esta escena vemos el mar', 'Narrador en español, tono cálido', 'con un narrador joven']) {
     assert.equal(META_RESIDUE.test(s), true, s);
   }
   for (const s of ['Toma tu tiempo y respira.', 'El terreno es plano y largo.', 'Una muestra de agua bastó.', 'La transición energética ya empezó.', 'Primera escena de la vida de un buzo.', 'Esta es una escena larga mientras el narrador sigue explicando la idea con calma.']) {
@@ -102,4 +102,11 @@ test('instrucciones puras con IA: la IA escribe el guion', async () => {
   const r = await polishScript(fakeLlm({ narration: GOOD }), 'Hazme un vídeo de 30 segundos sobre el mar al amanecer, con música épica.', {});
   assert.equal(r.source, 'ai');
   assert.equal(r.narration, GOOD);
+});
+
+test('escenas deletreadas: «Escena uno… Escena dos…» se bloquea sin IA y se reescribe con IA', async () => {
+  const raw = 'Escena uno: amanecer. Escena dos: olas.';
+  assert.ok((await polishScript(null, raw, {})).blocked);
+  const r = await polishScript(fakeLlm({ narration: GOOD }), raw, {});
+  assert.equal(r.source, 'ai');
 });
