@@ -30,10 +30,15 @@ test('ritmo: una escena de más de 4.2 s se parte en 2 planos; las demás quedan
   const durs = [3, 5.5, 6, 2.5, 4.2, 4.3];
   const shots = planSocialShots(durs.map((d) => scene(d)));
   assert.equal(shots.length, 3 + 2 * 3, '3 escenas cortas (3, 2.5, 4.2) + 3 partidas en 2');
+  assert.ok(shots.every((x) => x.durationSec <= 4.2 + 1e-9), 'ningun plano supera 4.2 s');
+  // escenas muy largas: ceil(dur/4.2) planos
+  const long = planSocialShots([scene(10), scene(8.5), scene(13)]);
+  assert.equal(long.length, 3 + 3 + 4);
+  assert.ok(long.every((x) => x.durationSec <= 4.2 + 1e-9));
+  assert.ok(Math.abs(long.reduce((a, x) => a + x.durationSec, 0) - 31.5) < 0.01);
   const total = shots.reduce((a, s) => a + s.durationSec, 0);
   assert.ok(Math.abs(total - durs.reduce((a, b) => a + b, 0)) < 0.01);
   assert.ok(total / shots.length <= 3.5, `media ${total / shots.length}`);
-  assert.ok(shots.every((s) => s.durationSec <= 4.2 + 1e-9 || s.durationSec < 6));
   // el segundo plano usa el mismo medio y corta en seco
   const idx = shots.findIndex((s) => s.shotB);
   assert.equal(shots[idx].filePath, shots[idx - 1].filePath);
@@ -128,19 +133,23 @@ test('audio social_pro: voz a -14 LUFS / TP -1, cama de música más baja (-6 dB
   assert.match(g, /loudnorm=I=-14:TP=-1:LRA=11/);
   assert.ok(!/loudnorm=I=-16:TP=-1\.5/.test(g));
   assert.match(g, /loudnorm=I=-32\.0:TP=-3:LRA=7/, 'cama -26 + (-6)');
+  assert.match(g, /loudnorm=I=-14:TP=-1:LRA=11,aformat=[^,\[]+,alimiter=limit=0\.89,afade=t=in/, 'normalizacion final de la mezcla completa');
   assert.match(g, /afade=t=in:st=0:d=0\.3/);
   assert.match(g, /afade=t=out:st=5\.40:d=0\.6\[aout\]/);
-  // la mezcla de la peticion manda
-  const ov = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), finishPreset: P, audioMix: { loudnessTarget: -16, musicDuckDb: -3 } }));
-  assert.match(ov, /loudnorm=I=-16:TP=-1:LRA=11/);
-  assert.match(ov, /loudnorm=I=-29\.0:TP=-3:LRA=7/);
+  // la mezcla del Productor solo da forma a la voz; el programa final es fijo a -14 y el ducking nunca es menor de -6
+  const ov = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), finishPreset: P, audioMix: { loudnessTarget: -16, musicDuckDb: 0 } }));
+  assert.match(ov, /loudnorm=I=-16:TP=-1:LRA=11,aformat/, 'la voz usa su objetivo');
+  assert.match(ov, /loudnorm=I=-14:TP=-1:LRA=11,aformat=[^,\[]+,alimiter=limit=0\.89/);
+  assert.match(ov, /loudnorm=I=-32\.0:TP=-3:LRA=7/, 'ducking efectivo <= -6 aunque la peticion diga 0');
+  const deeper = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), finishPreset: P, audioMix: { loudnessTarget: -16, musicDuckDb: -10 } }));
+  assert.match(deeper, /loudnorm=I=-36\.0:TP=-3:LRA=7/, 'un ducking mas fuerte se respeta');
   // solo voz (un unico canal) tambien lleva fundidos
   const solo = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), audioMusicPath: undefined, finishPreset: P }));
-  assert.match(solo, /atrim=0:6\.00,afade=t=in:st=0:d=0\.3,afade=t=out:st=5\.40:d=0\.6\[aout\]/);
+  assert.match(solo, /atrim=0:6\.00,loudnorm=I=-14:TP=-1:LRA=11,aformat=[^,\[]+,alimiter=limit=0\.89,afade=t=in:st=0:d=0\.3,afade=t=out:st=5\.40:d=0\.6\[aout\]/);
   // sin preset: ni -14 ni fundidos
   const old = graphOf(buildLocalFfmpegArgs(base([3, 3])));
   assert.match(old, /loudnorm=I=-16:TP=-1\.5:LRA=11/);
-  assert.ok(!/afade/.test(old) && !/I=-14/.test(old));
+  assert.ok(!/afade/.test(old) && !/I=-14/.test(old) && !/limit=0\.89/.test(old));
 });
 
 test('subtitleBandFor con preset: banda 60-72 % para que el personaje no tape la zona de subtitulos', () => {
@@ -179,6 +188,34 @@ test('FFmpeg real: social_pro con escena larga partida, voz y música, sale con 
     assert.equal(r.status, 0, r.stderr);
     const dur = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', 'out.mp4'], { cwd: dir, encoding: 'utf8' }).trim());
     assert.ok(Math.abs(dur - 8.2) < 0.3, `duracion ${dur}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('FFmpeg real: social_pro con audioMix -16/0 del Productor mide -14 LUFS integrados (+-1.5)', (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('ffmpeg no disponible');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'socialloud-'));
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '14', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', 'src.mp4'], { cwd: dir });
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=14', '-af', 'tremolo=f=3:d=0.6', 'voice.wav'], { cwd: dir });
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=120:duration=14', 'music.wav'], { cwd: dir });
+    const args = buildLocalFfmpegArgs({
+      inputFiles: [
+        { filePath: 'src.mp4', kind: 'video', durationSec: 7, kenBurns: false, caption: '', srcWidth: 640, srcHeight: 360, srcDurationSec: 14 },
+        { filePath: 'src.mp4', kind: 'video', durationSec: 7, kenBurns: false, caption: '', srcWidth: 640, srcHeight: 360, srcDurationSec: 14 },
+      ],
+      audioVoicePath: 'voice.wav', audioMusicPath: 'music.wav', musicVolume: 0.16, aspectRatio: '9:16', subtitleStyle: 'hormozi',
+      watermarkHandle: '', preset: 'veryfast', outputPath: 'out.mp4', finishPreset: P, audioMix: { loudnessTarget: -16, musicDuckDb: 0 },
+    });
+    const r = spawnSync('ffmpeg', args, { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', 'out.mp4', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { cwd: dir, encoding: 'utf8' });
+    const summary = m.stderr.slice(m.stderr.lastIndexOf('Summary:'));
+    const lufs = Number(/I:\s+(-?[\d.]+)\s+LUFS/.exec(summary)?.[1]);
+    const peak = Number(/Peak:\s+(-?[\d.]+)\s+dBFS/.exec(summary)?.[1]);
+    assert.ok(Math.abs(lufs + 14) <= 1.5, `integrado ${lufs} LUFS`);
+    assert.ok(peak <= -0.5, `pico ${peak} dBFS`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
