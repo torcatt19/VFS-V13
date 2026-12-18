@@ -101,7 +101,7 @@ export async function runProducerAgent(llm: AgentLlm, input: ProducerInput): Pro
     `Escenas (${input.sceneTexts.length}):`,
     ...input.sceneTexts.map((t, i) => `${i + 1}. ${t}`),
   ].join('\n');
-  const res = await llm.json({ system: SYSTEM, user, validate: buildValidator(input), trace: input.trace });
+  const res = await llm.json({ system: SYSTEM, user, validate: buildValidator(input), timeoutMs: 30000, trace: input.trace });
   if (!res) return null;
   return { ...res.data, meta: res.meta };
 }

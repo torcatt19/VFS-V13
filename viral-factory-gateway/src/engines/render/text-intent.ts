@@ -53,7 +53,7 @@ export function extractDurationSec(text: string): number | undefined {
   return sec >= 5 && sec <= 600 ? Math.round(sec) : undefined;
 }
 
-function splitSentences(text: string): string[] {
+export function splitSentences(text: string): string[] {
   return String(text || '')
     .split(/\n+/)
     .flatMap((line) => line.match(/[^.!?¡¿]+[.!?]*|[¡¿][^.!?]*[.!?]*/g) ?? [line])

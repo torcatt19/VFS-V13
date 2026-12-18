@@ -123,7 +123,7 @@ export async function runDirectorAgent(llm: AgentLlm, input: DirectorInput): Pro
     `Escenas (${count}):`,
     ...input.sceneTexts.map((t, i) => `${i + 1}. ${t}`),
   ].filter(Boolean).join('\n');
-  const res = await llm.json({ system: SYSTEM, user, validate: buildValidator(count, input.caps, input.attempt, input.character), trace: input.trace });
+  const res = await llm.json({ system: SYSTEM, user, validate: buildValidator(count, input.caps, input.attempt, input.character), timeoutMs: 30000, trace: input.trace });
   if (!res) return null;
   return { ...res.data, source: 'ai', meta: res.meta };
 }
