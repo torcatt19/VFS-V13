@@ -22,5 +22,6 @@ test('exportar: un clip remoto de 45 MB entra; más de 150 MB, cortado a medias 
     await assert.rejects(() => get(() => new Response(body(151), { headers: mp4 }), 'real'), /150 MB/);
     await assert.rejects(() => get(() => new Response(body(0), { headers: mp4 }), 'vacio'), /vacío/);
     assert.ok(!fs.existsSync(path.join(dir, 'real.mp4')));
+    assert.ok(!fs.existsSync(path.join(dir, 'vacio.mp4')));
   } finally { globalThis.fetch = realFetch; await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -26,7 +26,8 @@ export const DEFAULT_SHARED_PREFS: SharedCreatePrefs = { ...DEFAULT_SCRIPT_PREFS
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
-const defaultStorage = (): StorageLike | undefined => (typeof window !== 'undefined' ? window.localStorage : undefined);
+// Con el almacenamiento bloqueado (cookies, iframe) solo leer `localStorage` ya lanza: se sigue con los valores por defecto.
+const defaultStorage = (): StorageLike | undefined => { try { return typeof window !== 'undefined' ? window.localStorage : undefined; } catch { return undefined; } };
 const defaultTarget = (): EventTarget | undefined => (typeof window !== 'undefined' ? window : undefined);
 
 /** Lee el formato actual (con o sin useAgents). Un valor raro vuelve al defecto, nunca rompe el panel. */

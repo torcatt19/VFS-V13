@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { GatewayConfig } from '../../core/config.js';
 import type { KeyPoolManager } from '../../core/key-pool.js';
 import type { GatewayJob, JobStore } from '../../core/job-store.js';
@@ -791,21 +793,22 @@ export class RenderEngine {
                   : 'jpg';
     const dest = resolveSafeFile(workDir, `${prefix}.${ext}`);
     // Directo a disco, sin cargarlo en memoria.
-    const fd = fs.openSync(dest, 'w');
     let bytes = 0;
     try {
-      for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
-        bytes += chunk.byteLength;
-        if (bytes > MAX_REMOTE_BYTES) throw new Error('Recurso remoto excede 150 MB.');
-        fs.writeSync(fd, chunk);
+      if (res.body) {
+        await pipeline(Readable.fromWeb(res.body as never), async function* (chunks: AsyncIterable<Uint8Array>) {
+          for await (const chunk of chunks) {
+            bytes += chunk.byteLength;
+            if (bytes > MAX_REMOTE_BYTES) throw new Error('Recurso remoto excede 150 MB.');
+            yield chunk;
+          }
+        }, fs.createWriteStream(dest));
       }
+      if (!bytes) throw new Error('El medio remoto llegó vacío.');
     } catch (err) {
-      fs.closeSync(fd);
       fs.rmSync(dest, { force: true });
       throw err;
     }
-    fs.closeSync(fd);
-    if (!bytes) throw new Error('El medio remoto llegó vacío.');
     return dest;
   }
 

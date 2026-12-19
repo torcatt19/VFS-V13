@@ -12,12 +12,12 @@ const DOG = clip('dog', 'Dog drinking water bowl');
 const GLASS = clip('glass', 'Person drinking glass water kitchen');
 const LIE = clip('lie', 'La falsa plandemia water');
 
-async function produce(extra: Record<string, unknown>) {
+async function produce(extra: Record<string, unknown>, find?: (query: string) => unknown[]) {
   const { app, ctx } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
   const seen = { prompt: '', rate: undefined as unknown, project: undefined as Record<string, unknown> | undefined, looks: 0 };
   const c = ctx as unknown as Record<string, Record<string, unknown>>;
   c.aiEngine.complete = async (p: { prompt: string }) => { seen.prompt = p.prompt; return { provider: 'sim', model: 'm', text: '', parsedJson: { conceptTitle: 'Agua', scenes: [{ narration: 'Bebe un vaso grande de agua', visualPrompt: 'dog water bowl', visualQueries: ['person drinking glass water', 7, ''], durationSec: 4 }] } }; };
-  c.mediaEngine.search = async (p: { query: string; type: string }) => ({ cached: false, query: p.query, originalQuery: p.query, total: 1, sourcesQueried: ['sim'], items: p.type !== 'video' ? [] : /glass/.test(p.query) ? [GLASS] : [LIE, DOG] });
+  c.mediaEngine.search = async (p: { query: string; type: string }) => ({ cached: false, query: p.query, originalQuery: p.query, total: 1, sourcesQueried: ['sim'], items: find ? (p.type === 'video' ? find(p.query) : []) : p.type !== 'video' ? [] : /glass/.test(p.query) ? [GLASS] : [LIE, DOG] });
   c.renderEngine.synthesizeSceneBatch = async (p: { rate?: number; scenes: Array<{ id: string }> }) => { seen.rate = p.rate; return { provider: 'edge_tts', mimeType: 'audio/mpeg', audioUrl: '/v1/media/uploads/v.mp3', totalDurationSec: 3, totalDurationMs: 3000, sceneTimings: p.scenes.map((s) => ({ id: s.id, durationSec: 3 })), words: [] }; };
   c.renderEngine.createStudioExportJob = async (_l: string, project: Record<string, unknown>) => { seen.project = project; return { job: { id: 'j1', status: 'queued' }, idempotentHit: false }; };
   // La visión solo acepta el vaso; las miniaturas no hacen falta porque el selector real se prueba aparte.
@@ -35,6 +35,7 @@ test('Modo director con acabado: pide búsquedas extra, voz ágil y exporta con 
   setAgentLlmForTests(llm);
   const { seen, scenes } = await produce({ finishPreset: 'social_pro' });
   assert.match(seen.prompt, /visualQueries/);
+  assert.match(seen.prompt, /MISMO idioma que el Tema/);
   assert.equal(seen.rate, 1.08);
   assert.equal(seen.project?.finishPreset, 'social_pro');
   assert.equal(scenes.length, 1);
@@ -48,5 +49,12 @@ test('Modo director sin acabado o en horizontal: petición de siempre, salvo la 
     assert.equal(seen.rate, undefined);
     assert.equal(seen.project?.finishPreset, undefined);
     assert.equal(scenes[0].mediaUrl, DOG.downloadUrl);
+  }
+});
+
+test('Modo director: si una escena solo encuentra títulos prohibidos, usa un clip del tema en vez de tumbar el vídeo', async () => {
+  for (const extra of [{}, { finishPreset: 'social_pro' }]) {
+    const { scenes } = await produce(extra, (q) => (q === 'Beber agua' ? [LIE, GLASS] : [LIE]));
+    assert.equal(scenes[0].mediaUrl, GLASS.downloadUrl);
   }
 });

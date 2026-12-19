@@ -10,6 +10,8 @@ export interface PickedClip { item?: UnifiedMediaItem; visualPick?: { score: num
 
 const PARALLEL_SCENES = 3;
 const LOOK_BUDGET_MS = 90_000;
+/** Miradas por vídeo: cuida el cupo gratuito diario. */
+const MAX_LOOKS = 24;
 
 export async function pickSceneClips(
   deps: {
@@ -25,8 +27,9 @@ export async function pickSceneClips(
   const end = Date.now() + (deps.budgetMs ?? LOOK_BUDGET_MS);
   const used = new Set<string>();
   const out: PickedClip[] = scenes.map(() => ({}));
+  let looks = 0;
   let nulls = 0; // seguidos sin respuesta: con 2 se deja de mirar
-  const canLook = () => deps.social && !!deps.look && nulls < 2 && Date.now() < end;
+  const canLook = () => deps.social && !!deps.look && nulls < 2 && looks < MAX_LOOKS && Date.now() < end;
   // Reservar es síncrono: dos escenas en paralelo nunca se quedan con el mismo clip si hay otro.
   const claim = (pool: UnifiedMediaItem[]): UnifiedMediaItem | undefined => {
     const item = pool.find((x) => !used.has(x.downloadUrl)) ?? pool[0];
@@ -47,13 +50,14 @@ export async function pickSceneClips(
       const fresh = pool.filter((x) => !used.has(x.downloadUrl) && !rejected.has(x.id));
       if (!fresh.length) continue;
       if (!canLook()) return { item: claim(fresh), ...(rejected.size ? { low: true } : {}) };
+      looks++;
       const pick = await deps.look!(sc.narration, fresh.slice(0, MAX_PICK_CANDIDATES).map((x) => ({ id: x.id, previewUrl: x.previewUrl || '', title: x.title || '' })));
       if (!pick) { nulls++; return { item: claim(fresh), ...(rejected.size ? { low: true } : {}) }; }
       nulls = 0;
       const chosen = fresh.find((x) => x.id === pick.id);
       if (chosen) {
         const item = claim([chosen, ...fresh.filter((x) => x !== chosen)]);
-        return { item, ...(item === chosen ? { visualPick: { score: pick.score, reason: pick.reason, query: q } } : {}) };
+        return { item, ...(item === chosen ? { visualPick: { score: pick.score, reason: pick.reason, query: q } } : { low: true }) };
       }
       for (const id of pick.checked) rejected.add(id);
     }
