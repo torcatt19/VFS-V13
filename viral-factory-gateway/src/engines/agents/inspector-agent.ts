@@ -29,6 +29,8 @@ const SEVERITIES: InspectionSeverity[] = ['low', 'medium', 'high'];
 const FIXES: InspectionFix[] = ['change_route', 'new_prompt', 'bump_variant', 'move_character', 'none'];
 const MAX_FRAMES = 8;
 const BATCH = 2;
+/** El Studio espera 90 s la respuesta: toda la inspección (medidas, fotogramas y visión) cabe en este plazo. */
+const INSPECT_BUDGET_MS = 80_000;
 
 /** El medio de cada escena. Con más de `max` escenas: la primera, la última y el resto repartido por igual. */
 export function pickKeyframeTimes(scenes: Array<{ durationSec: number }>, max = MAX_FRAMES): Array<{ scene: number; t: number }> {
@@ -73,6 +75,8 @@ export interface InspectInput {
   scenes: Array<{ text: string; durationSec: number; prompt?: string }>;
   character: boolean;
   env?: NodeJS.ProcessEnv;
+  /** Plazo total de la inspección en ms (por defecto 80 s). */
+  budgetMs?: number;
   /** Banderas de assessClip por escena (vacío = sin datos). */
   clipFlags?: string[][];
   /** Avisos que se copian a evidence.notes (p. ej. escenas cuyo clip no se pudo medir). */
@@ -117,6 +121,7 @@ const norm = (s: string): string[] => s.toLowerCase().normalize('NFD').replace(/
 
 export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: MediaProbe): Promise<InspectionReport> {
   const env = input.env ?? process.env;
+  const deadline = Date.now() + (input.budgetMs ?? INSPECT_BUDGET_MS);
   const minScore = Number(env.VF_INSPECTOR_MIN_SCORE);
   const threshold = Number.isFinite(minScore) && env.VF_INSPECTOR_MIN_SCORE !== undefined && env.VF_INSPECTOR_MIN_SCORE !== '' ? minScore : 70;
   const expectedSec = input.scenes.reduce((a, s) => a + Math.max(0, Number(s.durationSec) || 0), 0);
@@ -177,9 +182,11 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
       const list = sceneNums.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
       const user = `Hay ${batch.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;
       let res: Awaited<ReturnType<AgentLlm['json']>> | null = null;
-      const ask = () => llm.json<VisionFrame[]>({ system, user, images: batch, validate: buildVisionValidator(new Set(sceneNums)), timeoutMs: 30000, trace: input.trace }).catch(() => null);
+      // json() puede pasarse 5 s de su plazo (cambio de proveedor): se descuentan de lo que queda.
+      const callMs = () => Math.min(30_000, deadline - Date.now() - 5000);
+      const ask = async () => (callMs() < 3000 ? null : llm.json<VisionFrame[]>({ system, user, images: batch, validate: buildVisionValidator(new Set(sceneNums)), timeoutMs: callMs(), trace: input.trace }).catch(() => null));
       res = await ask();
-      if (!res && retryWaitMs > 0) {
+      if (!res && retryWaitMs > 0 && Date.now() + retryWaitMs + 10_000 <= deadline) {
         // La revisión previa al montaje suele agotar el cupo por minuto del plan gratuito: se espera una sola vez a que se renueve.
         const wait = retryWaitMs;
         retryWaitMs = 0;

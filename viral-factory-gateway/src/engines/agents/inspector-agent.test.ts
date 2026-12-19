@@ -208,3 +208,18 @@ test('visión con mosaico: lotes de 4 y un solo reintento en toda la inspección
   assert.equal((await inspectVideo(dead, baseInput({ scenes: eight }), fakeProbe({ async duration() { return 24; } }))).usedAi, false);
   assert.equal(calls, 3, 'no reintenta cada lote');
 });
+
+test('visión: toda la inspección cabe en su plazo; sin tiempo no espera ni llama de más', async () => {
+  let calls = 0;
+  const seen: number[] = [];
+  const llm = { available: () => true, vision: () => true, visionBatch: 4, visionRetryWaitMs: 45_000, async json(p: { timeoutMs?: number }) { calls++; seen.push(p.timeoutMs ?? 0); return null; } } as unknown as AgentLlm;
+  const t = Date.now();
+  const r = await inspectVideo(llm, baseInput({ scenes: eight, budgetMs: 20_000 }), fakeProbe({ async duration() { return 24; } }));
+  assert.ok(Date.now() - t < 5000, 'no esperó 45 s');
+  assert.equal(calls, 2);
+  assert.ok(seen.every((ms) => ms <= 15_000), seen.join());
+  assert.equal(r.usedAi, false);
+  calls = 0;
+  await inspectVideo(llm, baseInput({ scenes: eight, budgetMs: 1000 }), fakeProbe({ async duration() { return 24; } }));
+  assert.equal(calls, 0);
+});

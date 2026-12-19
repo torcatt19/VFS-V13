@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { loudnessCorrection, buildLocalFfmpegArgs, buildViralAssSubtitles, planSocialShots } from './ffmpeg-local.js';
+import { loudnessCorrection, runLocalFfmpegRender, LOCAL_UPLOAD_DIR, buildLocalFfmpegArgs, buildViralAssSubtitles, planSocialShots } from './ffmpeg-local.js';
 import { subtitleBandFor } from './character-layer.js';
 
 const P = 'social_pro' as const;
@@ -240,4 +240,32 @@ test('subtitulos social_pro: una linea nunca une el final de una frase con el pr
   assert.ok(lines.every((l) => !/crees tu|cortisol dos/.test(l)), lines.join(' | '));
   assert.equal(lines.join(' '), said.join(' '), 'no se pierde ninguna palabra');
   assert.ok(linesOf().some((l) => /crees tu/.test(l)), 'sin preset, como siempre');
+});
+
+test('FFmpeg real: el render completo sale a -14 LUFS (±0.7), con vídeo intacto y sin restos .tmp', async (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('ffmpeg no disponible');
+  fs.mkdirSync(LOCAL_UPLOAD_DIR, { recursive: true });
+  const id = `t19-${process.pid}`;
+  const clip = path.join(LOCAL_UPLOAD_DIR, `${id}.mp4`);
+  const voice = path.join(LOCAL_UPLOAD_DIR, `${id}.wav`);
+  let out = '';
+  try {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=540x960:r=30:d=6', '-pix_fmt', 'yuv420p', clip]);
+    // Voz simulada: tono con pausas, muy baja, para que una sola pasada de loudnorm se desvíe.
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.03*sin(2*PI*220*t)*gt(sin(2*PI*0.7*t),-0.2)':d=6:s=48000", voice]);
+    const r = await runLocalFfmpegRender({
+      ffmpegBin: 'ffmpeg', jobId: id, watermarkHandle: '', onProgress: () => undefined,
+      project: { aspectRatio: '9:16', finishPreset: 'social_pro', voiceAudioUrl: 'voz', scenes: [{ url: 'clip', durationSec: 6, narration: 'una prueba corta' }] } as never,
+      resolveMediaToFile: async (url) => (url === 'voz' ? voice : clip),
+    });
+    out = r.outputFile;
+    const m = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-vn', '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' });
+    const lufs = Number(m.stderr.slice(m.stderr.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+) LUFS/)![1]);
+    assert.ok(Math.abs(lufs + 14) <= 0.7, `${lufs} LUFS`);
+    const p = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', out], { encoding: 'utf8' });
+    const info = JSON.parse(p.stdout);
+    assert.deepEqual(info.streams.map((x: { codec_type: string }) => x.codec_type).sort(), ['audio', 'video']);
+    assert.ok(Math.abs(Number(info.format.duration) - 6) < 0.4, info.format.duration);
+    assert.ok(!fs.existsSync(`${out}.tmp`));
+  } finally { for (const f of [clip, voice, out]) if (f) fs.rmSync(f, { force: true }); }
 });

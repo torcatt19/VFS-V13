@@ -75,8 +75,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
     }
     const res = await withTimeout(deps.router!.complete({
       preferredProvider: provider as AiCompleteRequest['preferredProvider'],
-      // Los planes gratuitos reservan maxTokens del cupo por minuto: se pide lo justo.
-      systemPrompt: system, prompt: user, responseFormat: 'json', maxTokens: images?.length ? 1200 : 3000,
+      systemPrompt: system, prompt: user, responseFormat: 'json', maxTokens: images?.length ? 2000 : 4096,
       ...(images?.length ? { images } : {}),
     }), timeoutMs);
     return { text: res.text, model: res.model };
