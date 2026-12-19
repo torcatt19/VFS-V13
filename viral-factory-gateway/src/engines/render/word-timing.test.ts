@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alignWords } from './word-timing.js';
+import { alignWords, exactVoiceWords } from './word-timing.js';
 
 const heard = (text: string, step = 0.4) => text.split(' ').map((w, i) => ({ w, start: i * step, end: i * step + step * 0.8 }));
 
@@ -34,4 +34,14 @@ test('alignWords: null si casa menos del 80 % o falta texto', () => {
   assert.equal(alignWords('uno dos tres cuatro cinco seis siete ocho nueve diez', heard('uno dos tres cuatro cinco seis siete otra cosa rara')), null);
   assert.equal(alignWords('', heard('hola')), null);
   assert.equal(alignWords('hola', []), null);
+});
+
+test('exactVoiceWords: usa la transcripción; fallo, silencio, retraso o desajuste -> null (se quedan los estimados)', async () => {
+  const p = { audioBase64: 'AA', mimeType: 'audio/wav', script: 'Sal a caminar.' };
+  const ok = await exactVoiceWords(async (r) => { assert.equal(r.wordTimestamps, true); return { words: heard('sal a caminar') }; }, p);
+  assert.deepEqual(ok?.map((x) => x.w), ['Sal', 'a', 'caminar.']);
+  assert.equal(await exactVoiceWords(async () => { throw new Error('429'); }, p), null);
+  assert.equal(await exactVoiceWords(async () => ({}), p), null);
+  assert.equal(await exactVoiceWords(async () => ({ words: heard('nada que ver') }), p), null);
+  assert.equal(await exactVoiceWords(() => new Promise(() => {}), { ...p, timeoutMs: 20 }), null);
 });

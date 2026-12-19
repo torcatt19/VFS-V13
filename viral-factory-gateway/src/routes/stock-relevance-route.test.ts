@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { loadGatewayConfig } from '../core/config.js';
@@ -24,11 +26,11 @@ const CONSPIRACY = item('plandemia', 'Cafe lleno de gente: la falsa plandemia qu
 const BIRD = item('bird', 'Bird flying over a lake', 'AutorPajaro');
 const CAFE = item('cafe', 'Busy cafe with people drinking coffee', 'AutorCafe');
 
-async function setup(items: unknown[] | ((query: string) => unknown[]), searches: Array<{ query: string; type: string }> = [], videos: unknown[] = []) {
+async function setup(items: unknown[] | ((query: string) => unknown[]), searches: Array<{ query: string; type: string }> = [], videos: unknown[] = [], env: Record<string, string> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vf_srr_'));
   const png = path.join(dir, 'p.png');
   assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:d=1', '-frames:v', '1', png]).status, 0);
-  const { app, ctx } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
+  const { app, ctx } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100`, ...env }));
   (ctx.mediaEngine as unknown as { search: unknown }).search = async (p: { query: string; type: string }) => { searches.push({ query: p.query, type: p.type }); const list = typeof items === 'function' ? items(p.query) : items; return { cached: false, query: p.query, originalQuery: p.query, total: p.type === 'photo' ? list.length : videos.length, sourcesQueried: ['simulado'], items: p.type === 'photo' ? list : [...videos] }; };
   (ctx.mediaEngine as unknown as { fetchProxiedAsset: unknown }).fetchProxiedAsset = async () => ({ buffer: fs.readFileSync(png), contentType: 'image/png' });
   return { app, dir };
@@ -253,4 +255,27 @@ test('social_pro + visión: la segunda búsqueda se puntúa con sus palabras y n
     assert.equal(rp.visualPick.query, qs[1]);
     assert.deepEqual(calls[1].labels, ['panel 1'], 'solo se enseña lo nuevo');
   } finally { await cleanup(app, dir); }
+});
+
+test('social_pro: el motor IA gratuito solo se prueba en escenas clave, un motor que falla no se repite y los créditos vuelven', { skip: SKIP, timeout: 300_000 }, async () => {
+  setAgentLlmForTests(noLlm);
+  let posts = 0;
+  const srv = http.createServer((req, res) => { if (req.method === 'POST') posts++; req.resume(); res.statusCode = 500; res.end('{"error":"simulado"}'); });
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+  const { app, dir } = await setup([CAFE, item('cafe2', 'Coffee cup in a cafe', 'AutorTaza'), item('cafe3', 'People in cafe', 'AutorGente'), item('cafe4', 'Cafe table', 'AutorMesa')], undefined, [], { REMOTE_GPU_URL: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, REMOTE_GPU_MODEL: 'wan-2.2' });
+  const credits = async () => (await app.inject({ method: 'GET', url: '/v1/account/usage', headers: H })).json().account.creditsUsed as number;
+  try {
+    const before = await credits();
+    const media = Array.from({ length: 5 }, () => ({ kind: 'ai', prompt: 'busy cafe', query: 'busy cafe people' }));
+    const job = await run(app, { finishPreset: 'social_pro' }, media, 'Una cafetería llena de gente. El café sale caliente. La gente charla sin prisa. El camarero sonríe a todos. Vuelve mañana a primera hora.');
+    const src = job.result.sceneSources as Array<{ used: string; fallbackReason?: string }>;
+    assert.equal(src.length, 5);
+    assert.ok(src.every((x) => x.used === 'stock_photo'), JSON.stringify(src));
+    assert.match(String(src[1].fallbackReason), /reservado para las escenas clave/);
+    assert.doesNotMatch(String(src[0].fallbackReason), /reservado/);
+    assert.equal(posts, 1, 'el motor roto se prueba una sola vez en todo el vídeo');
+    const base = await credits();
+    await run(app, { finishPreset: 'social_pro' }, media.map(() => ({ kind: 'stock', query: 'busy cafe people' })), 'Una cafetería llena de gente. El café sale caliente. La gente charla sin prisa. El camarero sonríe a todos. Vuelve mañana a primera hora.');
+    assert.equal(base - before, (await credits()) - base, 'un vídeo con IA fallida cuesta lo mismo que uno sin IA');
+  } finally { srv.close(); await cleanup(app, dir); }
 });

@@ -42,3 +42,17 @@ export function alignWords(script: string, heard: TimedWord[]): TimedWord[] | nu
   }
   return out as TimedWord[];
 }
+
+type Transcribe = (p: { audioBase64: string; mimeType: string; language: string; wordTimestamps: true }) => Promise<{ words?: TimedWord[] }>;
+
+/** Tiempos reales de cada palabra escuchando la voz. null si no hay transcripción a tiempo o no casa con el guion. */
+export async function exactVoiceWords(transcribe: Transcribe, p: { audioBase64: string; mimeType: string; script: string; timeoutMs?: number }): Promise<TimedWord[] | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const heard = await Promise.race([
+      transcribe({ audioBase64: p.audioBase64, mimeType: p.mimeType, language: 'es', wordTimestamps: true }),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), p.timeoutMs ?? 20_000); }),
+    ]);
+    return heard?.words?.length ? alignWords(p.script, heard.words) : null;
+  } catch { return null; } finally { clearTimeout(timer); }
+}

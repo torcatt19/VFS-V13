@@ -34,6 +34,8 @@ export interface TtsResponse {
   durationSec?: number;
   durationMs?: number;
   words?: Array<{ w: string; start: number; end: number }>;
+  /** El motor no dio tiempos por palabra: `words` es un reparto aproximado. */
+  wordsEstimated?: boolean;
 }
 
 export interface SceneTtsInput {
@@ -71,6 +73,8 @@ export interface SceneTtsBatchResponse {
   totalDurationMs: number;
   sceneTimings: SceneTtsTiming[];
   words: Array<{ w: string; start: number; end: number }>;
+  /** Alguna escena lleva tiempos por palabra aproximados. */
+  wordsEstimated?: boolean;
 }
 
 const CURATED_VOICES = {
@@ -581,9 +585,8 @@ export class TtsEngine {
         Number(Math.max(1.0, rawText.length / 15).toFixed(3));
       const durationMs = mb.durationMs ?? Math.round(durationSec * 1000);
 
-      if (words.length === 0) {
-        words = estimateWordTimings(rawText, durationSec);
-      }
+      const wordsEstimated = words.length === 0;
+      if (wordsEstimated) words = estimateWordTimings(rawText, durationSec);
 
       const saved = this.saveAudioFile(mp3Buf, 'audio/mpeg', licenseId, 'edge_tts');
       return {
@@ -594,6 +597,7 @@ export class TtsEngine {
         durationSec,
         durationMs,
         words,
+        ...(wordsEstimated ? { wordsEstimated } : {}),
       };
     } finally {
       try {
@@ -902,6 +906,7 @@ export class TtsEngine {
     }
 
     const padAfter = Math.max(0.15, Math.min(0.8, Number(req.padAfterSceneSec) || 0.25));
+    let wordsEstimated = false;
     const segments: Array<{
       id: string;
       text: string;
@@ -973,6 +978,8 @@ export class TtsEngine {
       const sceneDurSec = Number(Math.max(2.0, safeSpoken + padAfter).toFixed(2));
       const sceneDurMs = Math.round(sceneDurSec * 1000);
       const words = tts.words && tts.words.length > 0 ? tts.words : estimateWordTimings(sc.narration, safeSpoken);
+      // Solo Edge devuelve tiempos reales por palabra; el resto los reparte según el largo del texto.
+      if (tts.provider !== 'edge_tts' || tts.wordsEstimated || !tts.words?.length) wordsEstimated = true;
       segments.push({
         id: sc.id,
         text: sc.narration,
@@ -1097,6 +1104,7 @@ export class TtsEngine {
       totalDurationMs: Math.round(totalDurationSec * 1000),
       sceneTimings,
       words: globalWords,
+      ...(wordsEstimated ? { wordsEstimated } : {}),
     };
   }
 }

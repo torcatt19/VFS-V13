@@ -77,7 +77,8 @@ function say(trace: AgentTrace | undefined, state: 'working' | 'done' | 'rules' 
 const SYSTEM = [
   'Eres guionista de vídeos verticales para TikTok, Reels y Shorts. Escribes en español natural, hablado, listo para que lo lea una voz.',
   'Recibes un borrador que mezcla instrucciones de producción con ideas del tema. Devuelve SOLO el texto que se dirá en voz alta.',
-  'Reglas: la primera frase es un gancho que frena el scroll; frases cortas de 8 a 14 palabras; ritmo ágil; cierra con una frase final o una invitación a actuar (CTA) breve.',
+  'Estructura: (1) gancho en los primeros 2 segundos, una frase corta que frena el scroll; (2) desarrollo con una idea por frase; (3) un giro hacia la mitad que renueve el interés ("pero…", "lo curioso es…"), solo con lo que ya dice el borrador; (4) cierre con una invitación a actuar (CTA) breve.',
+  'Frases de 8 a 12 palabras, ritmo ágil. No inventes datos, cifras ni promesas que no estén en el borrador.',
   'PROHIBIDO en la narración: indicaciones de dirección o montaje ("escena", "plano", "primeros planos", "toma", "voz en off", "narración", "locución", "mostrar", "explicar", "subtítulos", "transición", "B-roll", "cámara", "encuadre", "en español", "utilizar imágenes", "datos sorprendentes").',
   'No copies las instrucciones del borrador: conviértelas en contenido real (hechos, imágenes habladas, ejemplos). No uses emojis ni hashtags ni numeración.',
   'Responde SOLO con JSON: {"narration":"…"}',
@@ -111,7 +112,7 @@ export async function polishScript(llm: AgentLlm | null, raw: string, opts: Poli
   }
 
   const baseWords = wordCount(intent.narration);
-  const targetSec = opts.targetSec ?? intent.targetDurationSec ?? (baseWords >= 30 ? Math.round(baseWords / 2.4) : 30);
+  const targetSec = opts.targetSec ?? intent.targetDurationSec ?? (baseWords >= 30 ? Math.max(25, Math.round(baseWords / 2.4)) : 30);
   const targetWords = wordsForDuration(targetSec);
   // Lo que la persona ya escribió para decirse no se puede perder: se exige conservar al menos dos tercios.
   const spokenWords = wordCount(spokenCandidates.filter((s) => !isMetaSentence(s)).join(' '));
