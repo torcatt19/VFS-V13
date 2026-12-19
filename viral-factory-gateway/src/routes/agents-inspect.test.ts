@@ -184,3 +184,19 @@ test('preflight previa sin ninguna llamada de IA válida: usedAi sigue en false'
   assert.equal(r.status, 200);
   assert.equal(r.json.inspection.usedAi, false);
 });
+
+test('los clips que ya midió la preflight no se vuelven a medir y sus banderas cuentan', async () => {
+  const job = makeJob();
+  (job.result as Record<string, unknown>).preflight = { scenes: [{ scene: 0, ok: true, reasons: [], score: 100, flags: ['green_screen'] }, { scene: 1, ok: true, reasons: [], score: 100, flags: [] }] };
+  const { post } = await setup(job);
+  const { json } = await post('J1');
+  assert.ok(json.inspection.issues.some((i: any) => i.scene === 0 && /verde/.test(i.detail)), JSON.stringify(json.inspection.issues));
+  assert.ok(!(json.inspection.evidence.notes ?? []).some((n: string) => /sin revisar sus banderas/.test(n)));
+});
+
+test('un dibujo con fondo verde no cuenta como croma sin rellenar; un clip real sí', async () => {
+  const green = (used: string) => { const job = makeJob(); Object.assign(job.result as object, { sceneSources: [{ scene: 1, used }, { scene: 2, used: 'stock_video' }], preflight: { scenes: [{ scene: 0, ok: true, reasons: [], score: 100, flags: ['green_screen'] }] } }); return job; };
+  const hasGreen = async (used: string) => (await (await setup(green(used))).post('J1')).json.inspection.issues.some((i: any) => /verde/.test(i.detail));
+  assert.equal(await hasGreen('text'), false);
+  assert.equal(await hasGreen('stock_video'), true);
+});

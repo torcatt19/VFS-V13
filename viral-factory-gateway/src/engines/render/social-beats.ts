@@ -11,7 +11,7 @@ export function keywordBeats(words: Array<{ w: string; start: number; end: numbe
   const beats: Beat[] = [];
   let from = 0;
   scenes.forEach((sc, sceneIndex) => {
-    const to = from + Math.max(0, Number(sc.durationSec) || 0);
+    const to = from + Math.max(0.8, Math.min(60, Number(sc.durationSec) || 3)); // igual que los subtítulos
     let best: (Beat & { weight: number }) | undefined;
     words.forEach((x, wordIndex) => {
       if (x.start < from + 0.4 || x.start > to - 0.6) return;

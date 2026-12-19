@@ -12,6 +12,7 @@ import type {
   VoiceWordTiming,
 } from './types.ts';
 import { buildSmartStockQuery } from './validators.ts';
+import { loadSharedCreatePrefs } from './sharedCreatePrefs.ts';
 
 export interface GatewayConfig {
   baseUrl: string;
@@ -1168,6 +1169,11 @@ export async function hostLocalMediaForExport(project: StudioProject, deps: Host
   };
 }
 
+/** «Acabado profesional para redes» del Modo director: la misma casilla que el Modo fácil y el Modo IA, solo en vertical. */
+export function directorFinish(project: Pick<StudioProject, 'aspect'>): { finishPreset?: 'social_pro' } {
+  return project.aspect === '9:16' && loadSharedCreatePrefs().socialFinish ? { finishPreset: 'social_pro' } : {};
+}
+
 export async function startStudioExportJob(
   cfg: GatewayConfig,
   originalProject: StudioProject,
@@ -1201,6 +1207,7 @@ export async function startStudioExportJob(
         projectId: project.id,
         title: project.title,
         aspectRatio: project.aspect,
+        ...directorFinish(project),
         subtitleStyle: project.subtitleStyle,
         renderMode,
         scriptSource:
@@ -1298,6 +1305,7 @@ export async function produceAutoM4(
         topic: project.title,
         category: project.category,
         aspectRatio: project.aspect,
+        ...directorFinish(project),
         targetDurationSec: project.targetDurationSec || 55,
         subtitleStyle: project.subtitleStyle,
         voiceProvider: project.audio.voiceProvider || 'auto',

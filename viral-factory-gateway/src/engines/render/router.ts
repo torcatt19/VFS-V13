@@ -200,6 +200,9 @@ export function archiveRenderedVideo(sourceFile: string, fileName: string): bool
   }
 }
 
+/** Tamaño máximo de un clip, foto o audio remoto que entra en una exportación. */
+const MAX_REMOTE_BYTES = 150 * 1024 * 1024;
+
 export class RenderEngine {
   private ffmpegChecked: boolean | null = null;
   private readonly videoAdapters = new Map<string, VideoGenerationProviderAdapter>();
@@ -763,10 +766,13 @@ export class RenderEngine {
     }
 
     const safeRemote = await assertSafeResolvedUrl(assertAllowedMediaProxyUrl(clean));
-    const res = await fetch(safeRemote.toString(), { redirect: 'error', signal: AbortSignal.timeout(45_000) });
+    const res = await fetch(safeRemote.toString(), { redirect: 'error', signal: AbortSignal.timeout(120_000) });
     if (!res.ok) throw new Error(`No se pudo descargar medio remoto (HTTP ${res.status}).`);
-    const arr = await res.arrayBuffer();
-    if (arr.byteLength > 40 * 1024 * 1024) throw new Error('Recurso remoto excede 40 MB.');
+    // Mismo tope que el resto del Gateway: un clip de archivo en 1080p pasa a menudo de 40 MB y tumbaba la exportación entera.
+    if (Number(res.headers.get('content-length')) > MAX_REMOTE_BYTES) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error('Recurso remoto excede 150 MB.');
+    }
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     const ext = ct.includes('mp4')
       ? 'mp4'
@@ -784,7 +790,22 @@ export class RenderEngine {
                   ? 'wav'
                   : 'jpg';
     const dest = resolveSafeFile(workDir, `${prefix}.${ext}`);
-    fs.writeFileSync(dest, Buffer.from(arr));
+    // Directo a disco, sin cargarlo en memoria.
+    const fd = fs.openSync(dest, 'w');
+    let bytes = 0;
+    try {
+      for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+        bytes += chunk.byteLength;
+        if (bytes > MAX_REMOTE_BYTES) throw new Error('Recurso remoto excede 150 MB.');
+        fs.writeSync(fd, chunk);
+      }
+    } catch (err) {
+      fs.closeSync(fd);
+      fs.rmSync(dest, { force: true });
+      throw err;
+    }
+    fs.closeSync(fd);
+    if (!bytes) throw new Error('El medio remoto llegó vacío.');
     return dest;
   }
 

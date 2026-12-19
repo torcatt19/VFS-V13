@@ -11,6 +11,9 @@ import type { MediaProbe } from './inspector-agent.js';
 
 const execFileAsync = promisify(execFile);
 const TIMEOUT_MS = 60_000;
+// Lo que se verá en 9:16: el recorte central. Los clips muy panorámicos o muy pequeños salen enteros sobre fondo difuminado
+// (ver chooseFraming), así que esos se miran enteros.
+const VERTICAL_CROP = "crop='if(gt(iw/ih,2.6)+lt(ih,640),iw,min(iw,ih*9/16))':ih,";
 
 function bins(ffmpegBin?: string): { ffmpeg: string; ffprobe: string } {
   const ffmpeg = assertSafeBinaryPath(ffmpegBin || 'ffmpeg');
@@ -30,7 +33,7 @@ export function createMediaProbe(ffmpegBin?: string): MediaProbe {
       const b = bins(ffmpegBin);
       return withTempDir(async (dir) => {
         const out = path.join(dir, 'f.jpg');
-        await execFileAsync(b.ffmpeg, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', videoPath, '-frames:v', '1', '-vf', `${vertical ? "crop='min(iw,ih*9/16)':ih," : ''}scale=${Math.max(64, Math.floor(width))}:-2`, '-q:v', '4', out], { shell: false, timeout: TIMEOUT_MS });
+        await execFileAsync(b.ffmpeg, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', videoPath, '-frames:v', '1', '-vf', `${vertical ? VERTICAL_CROP : ''}scale=${Math.max(64, Math.floor(width))}:-2`, '-q:v', '4', out], { shell: false, timeout: TIMEOUT_MS });
         return fs.readFileSync(out);
       });
     },
