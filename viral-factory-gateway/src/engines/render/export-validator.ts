@@ -24,6 +24,8 @@ export interface ExportSceneInput {
   mediaUrl: string;
   mediaKind: 'image' | 'video';
   kenBurns?: boolean;
+  /** Toma continua (vídeo hecho con IA): el montaje para redes no la trocea ni le añade acercamientos. */
+  continuous?: boolean;
   motion?: 'zoom_in' | 'zoom_out' | 'pan_right' | 'static';
   transition?: 'cut' | 'whip' | 'zoom' | 'fade';
   sfxUrl?: string;
