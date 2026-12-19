@@ -45,3 +45,8 @@ viral-factory-gateway/downloads/
 viral-factory-gateway/local-ai/
 viral-factory-gateway/dist/
 
+tools/blender-portable/
+tools/pyenv/
+tools/realesrgan/
+tools/rife/
+tools/rembg-models/
