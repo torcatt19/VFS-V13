@@ -24,12 +24,12 @@ const CONSPIRACY = item('plandemia', 'Cafe lleno de gente: la falsa plandemia qu
 const BIRD = item('bird', 'Bird flying over a lake', 'AutorPajaro');
 const CAFE = item('cafe', 'Busy cafe with people drinking coffee', 'AutorCafe');
 
-async function setup(items: unknown[]) {
+async function setup(items: unknown[] | ((query: string) => unknown[]), searches: Array<{ query: string; type: string }> = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vf_srr_'));
   const png = path.join(dir, 'p.png');
   assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:d=1', '-frames:v', '1', png]).status, 0);
   const { app, ctx } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
-  (ctx.mediaEngine as unknown as { search: unknown }).search = async (p: { query: string; type: string }) => ({ cached: false, query: p.query, originalQuery: p.query, total: items.length, sourcesQueried: ['simulado'], items: p.type === 'photo' ? items : [] });
+  (ctx.mediaEngine as unknown as { search: unknown }).search = async (p: { query: string; type: string }) => { searches.push({ query: p.query, type: p.type }); const list = typeof items === 'function' ? items(p.query) : items; return { cached: false, query: p.query, originalQuery: p.query, total: list.length, sourcesQueried: ['simulado'], items: p.type === 'photo' ? list : [] }; };
   (ctx.mediaEngine as unknown as { fetchProxiedAsset: unknown }).fetchProxiedAsset = async () => ({ buffer: fs.readFileSync(png), contentType: 'image/png' });
   return { app, dir };
 }
@@ -119,5 +119,107 @@ test('social_pro: si la IA de vídeo no puede con la escena, sigue por el vídeo
     assert.ok(rp.fallbackReason, 'explica por qué no se usó la IA');
     // Sin el acabado profesional, el comportamiento de siempre: tarjeta con el motivo.
     assert.equal((await run(app, {}, media)).result.sceneSources[0].used, 'text');
+  } finally { await cleanup(app, dir); }
+});
+
+// --- Tarea 2: elegir el clip mirándolo (visión simulada; ninguna red) ---
+const water = (id: string, title: string, author: string) => ({ ...item(id, title, author), previewUrl: `https://images.pexels.com/prev-${id}.png` });
+const DOG = water('dog', 'Dog drinking water from a bowl', 'AutorPerro');
+const FISH = water('fish', 'Fish drinking water aquarium glass', 'AutorAcuario');
+const GLASS = water('glass', 'Person drinking glass of water on a table', 'AutorVaso');
+const POUR = water('pour', 'Water pouring into a glass close up', 'AutorChorro');
+const Q = ['dog bowl drinking water', 'person drinking glass of water', 'close up water glass'];
+const BY_QUERY: Record<string, unknown[]> = { [Q[0]]: [DOG, FISH], [Q[1]]: [GLASS, POUR], [Q[2]]: [POUR, GLASS] };
+const byQuery = (q: string) => BY_QUERY[q] ?? [];
+const WATER_SCRIPT = 'Bebe primero un vaso grande de agua.';
+const waterMedia = [{ kind: 'stock', query: Q[0], queries: Q }];
+type VisionCall = { providers?: string[]; labels: string[] };
+function visionLlm(answers: Array<Record<string, unknown> | null>, calls: VisionCall[]): AgentLlm {
+  return {
+    available: () => true,
+    vision: () => true,
+    canUse: (provider: string, withImages: boolean) => provider === 'gemini' && withImages,
+    async json<T>(p: { validate: (r: unknown) => T | null; images?: Array<{ label: string }>; providers?: string[] }) {
+      // Solo cuentan las llamadas del selector visual (paneles, Gemini); el Inspector y la preflight quedan fuera.
+      if (!p.providers?.includes('gemini') || !(p.images ?? []).every((im) => /^panel \d$/.test(im.label))) return null;
+      const i = calls.length;
+      calls.push({ providers: p.providers, labels: (p.images ?? []).map((im) => im.label) });
+      const a = answers[Math.min(i, answers.length - 1)];
+      if (a === null) return null;
+      const data = p.validate(a);
+      return data === null ? null : { data, meta: { provider: 'gemini', model: 'm', ms: 1, repaired: false } };
+    },
+  };
+}
+
+test('social_pro + visión: rechaza el perro bebiendo, acepta el vaso de agua de la segunda búsqueda', { skip: SKIP, timeout: 300_000 }, async () => {
+  const calls: VisionCall[] = [];
+  const searches: Array<{ query: string; type: string }> = [];
+  setAgentLlmForTests(visionLlm([{ best: 0, score: 90, reason: 'un perro, no una persona' }, { best: 1, score: 85, reason: 'persona bebiendo un vaso de agua' }], calls));
+  const { app, dir } = await setup(byQuery, searches);
+  try {
+    const rp = (await run(app, { finishPreset: 'social_pro' }, waterMedia, WATER_SCRIPT)).result.sceneSources[0];
+    assert.equal(rp.used, 'stock_photo', JSON.stringify(rp));
+    assert.match(rp.credit, /AutorVaso/);
+    assert.doesNotMatch(String(rp.credit), /relevancia baja/);
+    assert.deepEqual(rp.visualPick, { score: 85, reason: 'persona bebiendo un vaso de agua', query: Q[1] });
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((c) => c.providers?.length === 1 && c.providers[0] === 'gemini'));
+    assert.deepEqual(calls[0].labels, ['panel 1', 'panel 2']);
+    // La tercera búsqueda no se hace si la segunda ya dio algo aceptable.
+    assert.ok(!searches.some((s) => s.query === Q[2]), JSON.stringify(searches));
+  } finally { await cleanup(app, dir); }
+});
+
+test('social_pro + visión que rechaza las tres búsquedas: orden de hoy con nota «relevancia baja»', { skip: SKIP, timeout: 300_000 }, async () => {
+  const calls: VisionCall[] = [];
+  setAgentLlmForTests(visionLlm([{ best: 0, score: 90, reason: 'ninguno cuenta la frase' }], calls));
+  const { app, dir } = await setup(byQuery);
+  try {
+    const rp = (await run(app, { finishPreset: 'social_pro' }, waterMedia, WATER_SCRIPT)).result.sceneSources[0];
+    assert.equal(rp.used, 'stock_photo', JSON.stringify(rp));
+    assert.match(rp.credit, /relevancia baja/);
+    assert.match(rp.credit, /AutorPerro/);
+    assert.equal(rp.visualPick, undefined);
+    assert.equal(calls.length, 3);
+  } finally { await cleanup(app, dir); }
+});
+
+test('social_pro sin visión: el resultado de hoy y una sola búsqueda (no se buscan las otras dos)', { skip: SKIP, timeout: 300_000 }, async () => {
+  setAgentLlmForTests(noLlm);
+  const searches: Array<{ query: string; type: string }> = [];
+  const { app, dir } = await setup(byQuery, searches);
+  try {
+    const rp = (await run(app, { finishPreset: 'social_pro' }, waterMedia, WATER_SCRIPT)).result.sceneSources[0];
+    assert.equal(rp.used, 'stock_photo', JSON.stringify(rp));
+    assert.match(rp.credit, /AutorPerro/);
+    assert.equal(rp.visualPick, undefined);
+    assert.ok(searches.every((s) => s.query === Q[0] || s.query === WATER_SCRIPT.replace(/\.$/, '') || s.query === WATER_SCRIPT), JSON.stringify(searches));
+    assert.ok(!searches.some((s) => s.query === Q[1] || s.query === Q[2]));
+  } finally { await cleanup(app, dir); }
+});
+
+test('sin finishPreset: 0 llamadas de visión aunque haya Gemini', { skip: SKIP, timeout: 300_000 }, async () => {
+  const calls: VisionCall[] = [];
+  setAgentLlmForTests(visionLlm([{ best: 1, score: 99, reason: 'r' }], calls));
+  const { app, dir } = await setup(byQuery);
+  try {
+    const rp = (await run(app, {}, waterMedia, WATER_SCRIPT)).result.sceneSources[0];
+    assert.equal(rp.used, 'stock_photo', JSON.stringify(rp));
+    assert.equal(rp.visualPick, undefined);
+    assert.equal(calls.length, 0);
+  } finally { await cleanup(app, dir); }
+});
+
+test('visión sin cupo (null): tras 2 respuestas null seguidas no se vuelve a llamar en ese vídeo y las escenas siguen', { skip: SKIP, timeout: 300_000 }, async () => {
+  const calls: VisionCall[] = [];
+  setAgentLlmForTests(visionLlm([null], calls));
+  const { app, dir } = await setup(byQuery);
+  try {
+    const job = await run(app, { finishPreset: 'social_pro' }, [waterMedia[0], waterMedia[0], waterMedia[0]], 'Bebe primero un vaso grande de agua. Luego respira hondo. Después empieza el día.');
+    const sources = job.result.sceneSources as Array<{ used: string; visualPick?: unknown }>;
+    assert.equal(sources.length, 3);
+    assert.ok(sources.every((s) => s.used === 'stock_photo' && s.visualPick === undefined), JSON.stringify(sources));
+    assert.equal(calls.length, 2);
   } finally { await cleanup(app, dir); }
 });
