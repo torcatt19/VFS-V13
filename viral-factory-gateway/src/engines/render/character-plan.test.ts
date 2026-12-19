@@ -94,3 +94,14 @@ test('decideCharacterFallback: reintenta sin personaje solo si había overlays',
   assert.equal(decideCharacterFallback(0, true).retryWithoutCharacter, false);
   assert.equal(decideCharacterFallback(3, false).retryWithoutCharacter, false);
 });
+
+test('lado libre de la visión: none quita el personaje, left/right manda sobre el plan y sin dato queda como estaba', async () => {
+  const dir = makeGateway();
+  const plan = (sides?: Array<'left' | 'right' | 'none' | undefined>) => planCharacterOverlays(two, { id: 'c1', mode: 'auto' }, undefined, dir, undefined, sides);
+  const base = (await plan()).overlays;
+  const none = (await plan(['none', undefined])).overlays;
+  assert.equal(none.length, 1);
+  assert.ok(none[0].startSec >= 5);
+  assert.equal(none[0].side, base[1].side);
+  for (const side of ['left', 'right'] as const) assert.deepEqual((await plan([side, side])).overlays.map((o) => o.side), [side, side]);
+});

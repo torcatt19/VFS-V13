@@ -26,11 +26,11 @@ async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 
 export function createMediaProbe(ffmpegBin?: string): MediaProbe {
   return {
-    async frameJpeg(videoPath, t, width) {
+    async frameJpeg(videoPath, t, width, vertical) {
       const b = bins(ffmpegBin);
       return withTempDir(async (dir) => {
         const out = path.join(dir, 'f.jpg');
-        await execFileAsync(b.ffmpeg, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', videoPath, '-frames:v', '1', '-vf', `scale=${Math.max(64, Math.floor(width))}:-2`, '-q:v', '4', out], { shell: false, timeout: TIMEOUT_MS });
+        await execFileAsync(b.ffmpeg, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', videoPath, '-frames:v', '1', '-vf', `${vertical ? "crop='min(iw,ih*9/16)':ih," : ''}scale=${Math.max(64, Math.floor(width))}:-2`, '-q:v', '4', out], { shell: false, timeout: TIMEOUT_MS });
         return fs.readFileSync(out);
       });
     },
