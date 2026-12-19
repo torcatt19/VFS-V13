@@ -825,14 +825,17 @@ export class MediaSearchEngine {
     return response;
   }
 
-  async fetchProxiedAsset(rawUrl: string): Promise<{ buffer: Buffer; contentType: string }> {
+  /** `limits` (miniaturas): corta por tamaño y tiempo mientras descarga y exige una imagen. Sin él, los límites de siempre. */
+  async fetchProxiedAsset(rawUrl: string, limits?: { maxBytes: number; timeoutMs: number; imageOnly?: boolean }): Promise<{ buffer: Buffer; contentType: string }> {
     let target = await assertSafeResolvedUrl(assertAllowedMediaProxyUrl(rawUrl));
+
+    const signal = limits ? AbortSignal.timeout(limits.timeoutMs) : undefined;
 
     for (let hops = 0; hops < 3; hops++) {
       const res = await fetch(target.toString(), {
         method: 'GET',
         redirect: 'manual',
-        signal: AbortSignal.timeout(45_000),
+        signal: signal ?? AbortSignal.timeout(45_000),
       });
 
       if (res.status >= 300 && res.status < 400) {
@@ -848,6 +851,22 @@ export class MediaSearchEngine {
       }
 
       const contentLength = Number.parseInt(res.headers.get('content-length') || '0', 10);
+      if (limits) {
+        const type = res.headers.get('content-type') || '';
+        if ((limits.imageOnly && !/^image\//i.test(type)) || contentLength > limits.maxBytes) {
+          await res.body?.cancel().catch(() => undefined);
+          throw new Error('La miniatura no es una imagen o pesa demasiado.');
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        // Salir del bucle por error cancela la descarga.
+        for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+          size += chunk.byteLength;
+          if (size > limits.maxBytes) throw new Error('La miniatura pesa demasiado.');
+          chunks.push(Buffer.from(chunk));
+        }
+        return { buffer: Buffer.concat(chunks), contentType: type || 'application/octet-stream' };
+      }
       const maxBytes = 150 * 1024 * 1024;
       if (contentLength > maxBytes) {
         throw new Error('El recurso excede el límite de 150 MB.');

@@ -1,5 +1,5 @@
 // Elegir el clip de stock MIRÁNDOLO: una llamada de visión (Gemini, gratis) con las miniaturas de los mejores candidatos.
-// Solo decide; no descarga clips. Si algo falta (sin Gemini, sin cupo, < 2 miniaturas) devuelve null y el llamador sigue como siempre.
+// Solo decide; no descarga clips. Si algo falta (sin Gemini, sin cupo, ninguna miniatura) devuelve null y el llamador sigue como siempre.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,12 +17,15 @@ export const MAX_PICK_CANDIDATES = 4;
 export const MIN_PICK_SCORE = 60;
 const MAX_THUMB_BYTES = 3 * 1024 * 1024;
 const THUMB_TIMEOUT_MS = 5_000;
+/** Límites de descarga de una miniatura (para `fetchProxiedAsset`). */
+export const THUMB_LIMITS = { maxBytes: MAX_THUMB_BYTES, timeoutMs: THUMB_TIMEOUT_MS, imageOnly: true } as const;
 const VISION_TIMEOUT_MS = 12_000;
 
 const SYSTEM = [
   'Eres el editor visual de un vídeo vertical corto. Recibes una frase de la narración y varias miniaturas numeradas (panel 1, panel 2…).',
   'Pregunta: ¿qué panel cuenta esta frase a alguien que la oye? Debe MOSTRAR lo que dice la frase (la acción, el objeto y el lugar), no solo compartir una palabra.',
   'Rechaza animales, objetos o lugares que solo comparten una palabra con la frase (p. ej. un acuario o un perro bebiendo de un cuenco para "bebe un vaso de agua"). Rechaza también imágenes con texto grande, marcas de agua, logotipos o pantallas de interfaz.',
+  'Si la frase es abstracta (una sensación, un plazo, un resultado), acepta la imagen que mejor evoque esa idea con personas o situaciones reales (p. ej. alguien activo y contento para "notarás la energía"); no exijas que se vea literalmente.',
   'Responde SOLO con JSON: {"best":1-N o 0,"score":0-100,"reason":"motivo breve en español"}. best 0 si ningún panel sirve. score = lo bien que el panel elegido cuenta la frase.',
 ].join('\n');
 
@@ -44,7 +47,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/** null = no se pudo mirar (sin Gemini, sin cupo, < 2 miniaturas): el llamador sigue con su orden. id null = ninguna sirve. */
+/** null = no se pudo mirar (sin Gemini, sin cupo, ninguna miniatura): el llamador sigue con su orden. id null = ninguna sirve. */
 export async function pickByLooking(
   deps: { llm: AgentLlm; fetchImage: (url: string) => Promise<Buffer>; toJpeg: (b: Buffer) => Promise<Buffer>; timeoutMs?: number; thumbTimeoutMs?: number },
   narration: string,
@@ -64,7 +67,7 @@ export async function pickByLooking(
       } catch { return null; }
     }));
     const valid = loaded.filter((x): x is { id: string; jpg: Buffer } => x !== null);
-    if (valid.length < 2) return null;
+    if (!valid.length) return null;
     const res = await deps.llm.json({
       system: SYSTEM,
       user: `Frase de la narración: «${narration.slice(0, 300)}»\nHay ${valid.length} paneles. ¿Cuál la cuenta mejor?`,
@@ -81,15 +84,19 @@ export async function pickByLooking(
   } catch { return null; }
 }
 
+const isPhoto = (b: Buffer): boolean =>
+  (b[0] === 0xff && b[1] === 0xd8) || b.subarray(0, 4).toString('latin1') === '\x89PNG' || (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP');
+
 /** Convierte cualquier miniatura (JPEG, PNG, WebP) a un JPEG pequeño con FFmpeg; lanza si no es una imagen válida (p. ej. SVG). */
 export function createToJpeg(ffmpegBin?: string): (b: Buffer) => Promise<Buffer> {
   return async (b) => {
+    if (!isPhoto(b)) throw new Error('la miniatura no es JPEG, PNG ni WebP');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vf-thumb-'));
     try {
       const inp = path.join(dir, 'in.bin');
       const out = path.join(dir, 'out.jpg');
       fs.writeFileSync(inp, b);
-      await execFileAsync(assertSafeBinaryPath(ffmpegBin || 'ffmpeg'), ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', inp, '-frames:v', '1', '-vf', 'scale=384:682:force_original_aspect_ratio=decrease', '-q:v', '4', out], { shell: false, timeout: 15_000 });
+      await execFileAsync(assertSafeBinaryPath(ffmpegBin || 'ffmpeg'), ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file', '-i', inp, '-frames:v', '1', '-vf', 'scale=384:682:force_original_aspect_ratio=decrease', '-q:v', '4', out], { shell: false, timeout: 15_000 });
       return fs.readFileSync(out);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };

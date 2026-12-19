@@ -181,7 +181,7 @@ test('social_pro + visión que rechaza las tres búsquedas: orden de hoy con not
     assert.match(rp.credit, /relevancia baja/);
     assert.match(rp.credit, /AutorPerro/);
     assert.equal(rp.visualPick, undefined);
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 2, 'la tercera búsqueda solo trae clips ya rechazados: no se vuelve a preguntar');
   } finally { await cleanup(app, dir); }
 });
 
@@ -235,5 +235,22 @@ test('social_pro + visión: si rechaza los vídeos, mira las fotos antes de conf
     assert.match(rp.credit, /AutorVaso|AutorChorro/);
     assert.doesNotMatch(rp.credit, /relevancia baja/);
     assert.equal(calls.length, 2);
+  } finally { await cleanup(app, dir); }
+});
+
+test('social_pro + visión: la segunda búsqueda se puntúa con sus palabras y no vuelve a enseñar lo rechazado', { skip: SKIP, timeout: 300_000 }, async () => {
+  const calls: VisionCall[] = [];
+  const ALARM = water('alarm', 'Alarm clock ringing in bedroom', 'AutorReloj');
+  const CHART = water('chart', 'Finance chart on screen', 'AutorGrafico');
+  const CHART2 = water('chart2', 'Finance chart laptop', 'AutorGrafico2');
+  const qs = ['finance chart', 'alarm clock bedroom'];
+  setAgentLlmForTests(visionLlm([{ best: 0, score: 90, reason: 'gráficos' }, { best: 1, score: 80, reason: 'despertador' }], calls));
+  const { app, dir } = await setup((q) => (q === qs[0] ? [CHART, CHART2] : q === qs[1] ? [CHART, ALARM] : []));
+  try {
+    const rp = (await run(app, { finishPreset: 'social_pro' }, [{ kind: 'stock', query: qs[0], queries: qs }], 'Tu cuerpo ya se activa al levantarte.')).result.sceneSources[0];
+    assert.match(String(rp.credit), /AutorReloj/, JSON.stringify(rp));
+    assert.doesNotMatch(rp.credit, /relevancia baja/);
+    assert.equal(rp.visualPick.query, qs[1]);
+    assert.deepEqual(calls[1].labels, ['panel 1'], 'solo se enseña lo nuevo');
   } finally { await cleanup(app, dir); }
 });

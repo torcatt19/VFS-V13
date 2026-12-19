@@ -47,3 +47,15 @@ test('strictProvider: solo se usa el proveedor pedido, sin saltar a otros', () =
   assert.deepEqual(r.buildProviderOrder({ prompt: 'x', preferredProvider: 'gemini', strictProvider: true }), ['gemini']);
   assert.ok(r.buildProviderOrder({ prompt: 'x', preferredProvider: 'gemini' }).length > 1);
 });
+
+test('strictProvider con imágenes: un 400 es un error, nunca se repite la pregunta sin la imagen', async () => {
+  const pool = { hasKeys: () => true, canAttempt: () => true, getStatus: () => [{ totalKeys: 1 }], acquire: () => ({ key: 'k', index: 0 }), recordFailure: () => undefined, recordSuccess: () => undefined };
+  const r = new AiRouterEngine({ defaultModels: {}, engines: { ai: { enabled: true, priority: ['gemini'] } } } as any, pool as any) as any;
+  const sent: number[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_u: unknown, init: { body: string }) => { sent.push((init.body.match(/inline_data/g) ?? []).length); return new Response('{"error":"bad image"}', { status: 400 }); }) as typeof fetch;
+  try {
+    await assert.rejects(() => r.complete({ prompt: 'x', preferredProvider: 'gemini', strictProvider: true, images: [{ label: 'a', base64: 'AA' }] }));
+    assert.ok(sent.length > 0 && sent.every((n) => n === 1), sent.join());
+  } finally { globalThis.fetch = realFetch; }
+});

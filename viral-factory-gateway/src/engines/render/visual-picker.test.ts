@@ -46,11 +46,14 @@ test('score 59 -> id null; score 60 -> se acepta', async () => {
   assert.equal((await mk(60))?.id, 'c2');
 });
 
-test('solo 1 miniatura valida -> null sin llamar al LLM', async () => {
+test('una sola miniatura valida tambien se mira; con ninguna -> null sin llamar al LLM', async () => {
   const calls: Call[] = [];
   const fetchImage = async (u: string) => { if (!u.endsWith('/1.jpg')) throw new Error('404'); return Buffer.from('a'); };
   const r = await pickByLooking({ llm: llmReplying({ best: 1, score: 99, reason: 'r' }, calls), fetchImage, toJpeg: okJpeg }, 'x', cands(3));
-  assert.equal(r, null);
+  assert.equal(r?.id, 'c1');
+  assert.equal((await pickByLooking({ llm: llmReplying({ best: 0, score: 0, reason: 'no' }), fetchImage, toJpeg: okJpeg }, 'x', cands(1)))?.id, null);
+  calls.length = 0;
+  assert.equal(await pickByLooking({ llm: llmReplying({ best: 1, score: 99, reason: 'r' }, calls), fetchImage: async () => { throw new Error('404'); }, toJpeg: okJpeg }, 'x', cands(3)), null);
   assert.equal(calls.length, 0);
 });
 
@@ -63,9 +66,9 @@ test('una miniatura rota (descarga, conversion, vacia o enorme) se omite y los p
     return Buffer.from(u);
   };
   const toJpeg = async (b: Buffer) => { if (b.toString().endsWith('/4.jpg')) throw new Error('webp roto'); return b; };
-  const r = await pickByLooking({ llm: llmReplying({ best: 2, score: 80, reason: 'r' }, calls), fetchImage, toJpeg }, 'x', cands(6));
-  // 6 candidatos: solo se miran los 4 primeros (c1..c4); c1, c3 y c4 fallan -> queda c2 -> menos de 2 -> null
-  assert.equal(r, null);
+  const r = await pickByLooking({ llm: llmReplying({ best: 1, score: 80, reason: 'r' }), fetchImage, toJpeg }, 'x', cands(6));
+  // 6 candidatos: solo se miran los 4 primeros (c1..c4); c1, c3 y c4 fallan -> solo se mira c2
+  assert.deepEqual(r?.checked, ['c2']);
   const r2 = await pickByLooking({ llm: llmReplying({ best: 2, score: 80, reason: 'r' }, calls), fetchImage: async (u) => { if (u.endsWith('/1.jpg')) throw new Error('404'); return Buffer.from(u); }, toJpeg: okJpeg }, 'x', cands(4));
   // panel 2 = segundo valido = c3
   assert.equal(r2?.id, 'c3');
