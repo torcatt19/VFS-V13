@@ -42,7 +42,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; env?: NodeJS.ProcessEnv; now?: () => number }): AgentLlm {
+export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; env?: NodeJS.ProcessEnv; now?: () => number; mosaic?: (images: LabeledImageInput[]) => Promise<LabeledImageInput> }): AgentLlm {
   const now = deps.now ?? Date.now;
   const env = deps.env ?? process.env;
   const order = (env.VF_AGENT_PROVIDERS || DEFAULT_PROVIDERS).split(',').map((s) => s.trim()).filter(Boolean);
@@ -83,6 +83,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
   return {
     available,
     vision,
+    ...(deps.mosaic ? { visionBatch: 4 } : {}),
     quota: () => { try { return deps.textGen?.remaining(); } catch { return undefined; } },
     async json<T>(p: {
       system: string; user: string; validate: (raw: unknown) => T | null;
@@ -101,6 +102,16 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
       const timeoutMs = p.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const deadline = now() + timeoutMs + 5000;
       const withImages = !!p.images?.length;
+      let images = p.images;
+      let userText = p.user;
+      if (deps.mosaic && images && images.length > 1) {
+        // Los proveedores gratuitos cobran un cupo fijo por imagen: varios fotogramas en una sola imagen gastan como uno.
+        const panels = images;
+        try {
+          images = [await deps.mosaic(panels)];
+          userText += `\n\nLos ${panels.length} fotogramas van unidos en UNA sola imagen, en paneles de izquierda a derecha y de arriba abajo: ${panels.map((im, i) => `panel ${i + 1} = ${im.label}`).join('; ')}. Cada panel cuenta como una imagen (framesSeen = número de paneles que ves). Júzgalos por separado.`;
+        } catch { images = panels; userText = p.user; }
+      }
       for (const provider of order) {
         if (!usable(provider, withImages)) continue;
         const left = () => deadline - now();
@@ -108,7 +119,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
         const started = now();
         let r: { text: string; model: string };
         try {
-          r = await callOnce(provider, p.system, p.user, p.images, Math.min(timeoutMs, left()));
+          r = await callOnce(provider, p.system, userText, images, Math.min(timeoutMs, left()));
         } catch {
           continue; // primera llamada: cupo, red o timeout -> siguiente proveedor
         }
@@ -119,9 +130,9 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
           repaired = true;
           // La reparación fallida es terminal: nunca se pasa a otro proveedor.
           if (left() <= 0) return finishRules('Sin tiempo para reparar: reglas');
-          const fix = `${p.user}\n\nTu respuesta anterior no fue JSON válido o no cumplía el esquema. Responde SOLO con el JSON corregido, sin texto adicional.`;
+          const fix = `${userText}\n\nTu respuesta anterior no fue JSON válido o no cumplía el esquema. Responde SOLO con el JSON corregido, sin texto adicional.`;
           try {
-            r = await callOnce(provider, p.system, fix, p.images, Math.min(timeoutMs, left()));
+            r = await callOnce(provider, p.system, fix, images, Math.min(timeoutMs, left()));
             data = p.validate(extractJson(r.text));
           } catch { data = null; }
           if (data === null) return finishRules('Respuesta de IA inválida: reglas');

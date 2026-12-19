@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { assertSafeBinaryPath } from '../../core/security.js';
 import { resolveFfprobeBin } from '../../core/config.js';
+import type { LabeledImageInput } from '../ai/router.js';
 import type { MediaProbe } from './inspector-agent.js';
 
 const execFileAsync = promisify(execFile);
@@ -57,6 +58,35 @@ export function createMediaProbe(ffmpegBin?: string): MediaProbe {
       } catch { return undefined; }
     },
   };
+}
+
+/** Ancho y alto de un JPEG (marcador SOF); undefined si no se reconoce. */
+export function jpegSize(b: Buffer): { width: number; height: number } | undefined {
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const marker = b[i + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return undefined;
+}
+
+/** Une 2-4 fotogramas en una imagen: en fila si son verticales, en cuadrícula de 2 columnas si son horizontales. */
+export function createMosaic(ffmpegBin?: string): (images: LabeledImageInput[]) => Promise<LabeledImageInput> {
+  return (images) => withTempDir(async (dir) => {
+    const bufs = images.map((im) => Buffer.from(im.base64, 'base64'));
+    const first = jpegSize(bufs[0]);
+    const landscape = !!first && first.width > first.height;
+    const [w, h] = landscape ? [640, 360] : [384, 682];
+    const cols = landscape ? Math.min(2, images.length) : images.length;
+    const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y'];
+    bufs.forEach((b, i) => { const f = path.join(dir, `p${i}.jpg`); fs.writeFileSync(f, b); args.push('-i', f); });
+    const cells = images.map((_, i) => `[${i}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1[c${i}]`);
+    const layout = images.map((_, i) => `${(i % cols) * w}_${Math.floor(i / cols) * h}`).join('|');
+    const out = path.join(dir, 'mosaic.jpg');
+    args.push('-filter_complex', `${cells.join(';')};${images.map((_, i) => `[c${i}]`).join('')}xstack=inputs=${images.length}:layout=${layout}:fill=black[o]`, '-map', '[o]', '-frames:v', '1', '-q:v', '4', out);
+    await execFileAsync(bins(ffmpegBin).ffmpeg, args, { shell: false, timeout: TIMEOUT_MS });
+    return { label: 'mosaico', base64: fs.readFileSync(out).toString('base64'), mimeType: 'image/jpeg' };
+  });
 }
 
 /** Audio del vídeo final en MP3 mono 16 kHz (base64) para transcribirlo; undefined si no se puede o pesa > 24 MB. */

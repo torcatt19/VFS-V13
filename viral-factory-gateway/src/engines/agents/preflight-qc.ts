@@ -241,8 +241,9 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
   const runVision = async (pending: Pending[]) => {
     // Primero lo más dudoso: relevancia más baja o desconocida (medios sin texto).
     const sorted = [...pending].sort((a, b) => (a.input.relevance ?? -1) - (b.input.relevance ?? -1));
-    for (let k = 0; k < sorted.length; k += VISION_BATCH) {
-      if (!(await visionBatch(sorted.slice(k, k + VISION_BATCH)))) { notes.push(`visión: tope de ${maxCalls} llamadas; ${sorted.length - k} escena(s) sin revisar con visión`); break; }
+    const size = deps.llm?.visionBatch ?? VISION_BATCH;
+    for (let k = 0; k < sorted.length; k += size) {
+      if (!(await visionBatch(sorted.slice(k, k + size)))) { notes.push(`visión: tope de ${maxCalls} llamadas; ${sorted.length - k} escena(s) sin revisar con visión`); break; }
     }
   };
 

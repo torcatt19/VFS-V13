@@ -157,3 +157,16 @@ test('quota() devuelve el cupo del generador de texto y undefined sin el', () =>
   assert.equal(withTg.quota?.(), 7);
   assert.equal(createAgentLlm({ env: {} as NodeJS.ProcessEnv }).quota?.(), undefined);
 });
+
+test('visión: varios fotogramas viajan en un solo mosaico y el prompt explica los paneles; si el mosaico falla, van sueltos', async () => {
+  const seen: Array<{ images?: Array<{ label: string }>; prompt: string }> = [];
+  const router = { getHealth: () => ({ configuredProviders: ['groq'] }), async complete(req: { images?: Array<{ label: string }>; prompt: string }) { seen.push(req); return { text: '{"ok":true}', model: 'm' } as never; } };
+  const images = [0, 3].map((i) => ({ label: `escena ${i}`, base64: 'AA' }));
+  const call = (mosaic: () => Promise<{ label: string; base64: string }>) => createAgentLlm({ router, env: {}, mosaic }).json({ system: 's', user: 'u', images, validate: (r) => r });
+  assert.ok(await call(async () => ({ label: 'mosaico', base64: 'BB' })));
+  assert.deepEqual(seen[0].images?.map((i) => i.label), ['mosaico']);
+  assert.match(seen[0].prompt, /panel 1 = escena 0; panel 2 = escena 3/);
+  assert.ok(await call(async () => { throw new Error('ffmpeg'); }));
+  assert.equal(seen[1].images?.length, 2);
+  assert.equal(seen[1].prompt, 'u');
+});

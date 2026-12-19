@@ -26,6 +26,8 @@ export interface AgentCallMeta { provider: string; model: string; ms: number; re
 export interface AgentTrace { agent: AgentId; jobId?: string; licenseId: string }
 
 export interface AgentLlm {
+  /** Fotogramas que caben en una llamada de visión (por defecto 2; más si el cliente los une en un mosaico). */
+  visionBatch?: number;
   json<T>(p: {
     system: string;
     user: string;

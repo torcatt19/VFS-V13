@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { buildLocalFfmpegArgs, buildViralAssSubtitles, planSocialShots } from './ffmpeg-local.js';
+import { loudnessCorrection, buildLocalFfmpegArgs, buildViralAssSubtitles, planSocialShots } from './ffmpeg-local.js';
 import { subtitleBandFor } from './character-layer.js';
 
 const P = 'social_pro' as const;
@@ -219,4 +219,13 @@ test('FFmpeg real: social_pro con audioMix -16/0 del Productor mide -14 LUFS int
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('corrección de sonoridad: usa el resumen de ebur128, ignora el silencio y los desvíos de menos de 0,5 dB', () => {
+  const log = (i: string) => `[Parsed] t: 1 I: -30.0 LUFS\nSummary:\n  Integrated loudness:\n    I:         ${i} LUFS\n    Threshold: -23 LUFS`;
+  assert.ok(Math.abs(loudnessCorrection(log('-12.9'))! + 1.1) < 1e-9);
+  assert.ok(Math.abs(loudnessCorrection(log('-16.5'))! - 2.5) < 1e-9);
+  assert.equal(loudnessCorrection(log('-14.3')), undefined);
+  assert.equal(loudnessCorrection(log('-70.0')), undefined);
+  assert.equal(loudnessCorrection('sin medida'), undefined);
 });

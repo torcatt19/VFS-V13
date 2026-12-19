@@ -167,9 +167,10 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
       + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
     const scores: number[] = [];
     if (prior.size) (evidence.notes ??= []).push(`visión: ${prior.size} escena(s) ya aprobadas en la preflight (tema, negro, estático); aquí solo se juzga la composición`);
-    // El router acepta pocas imágenes por llamada (groq 2): lotes de 2, una llamada por lote (≤ 4 llamadas, 30 s cada una).
-    for (let k = 0; k < images.length; k += BATCH) {
-      const batch = images.slice(k, k + BATCH);
+    // El router acepta pocas imágenes por llamada (groq 2): lotes de 2 (o de 4 unidos en un mosaico), una llamada por lote (≤ 4 llamadas, 30 s cada una).
+    const size = llm.visionBatch ?? BATCH;
+    for (let k = 0; k < images.length; k += size) {
+      const batch = images.slice(k, k + size);
       const sceneNums = batch.map((im) => Number(im.label.replace('escena ', '')));
       const list = sceneNums.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
       const user = `Hay ${batch.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;

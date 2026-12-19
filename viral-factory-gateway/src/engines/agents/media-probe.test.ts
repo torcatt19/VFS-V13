@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { createMediaProbe, extractAudioBase64 } from './media-probe.js';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createMediaProbe, createMosaic, extractAudioBase64, jpegSize } from './media-probe.js';
 
 function hasFfmpeg(): boolean {
   try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
@@ -30,4 +30,12 @@ test('media-probe con ffmpeg real: fotograma, sonoridad, duración y audio', { s
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('mosaico: fotogramas verticales en fila, horizontales en dos columnas', async (t) => {
+  if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('ffmpeg no disponible');
+  const shot = (s: string) => ({ label: s, base64: spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=${s}:d=1`, '-frames:v', '1', '-f', 'mjpeg', '-'], { maxBuffer: 1 << 26 }).stdout.toString('base64') });
+  const size = async (s: string, n: number) => jpegSize(Buffer.from((await createMosaic()(Array.from({ length: n }, () => shot(s)))).base64, 'base64'));
+  assert.deepEqual(await size('360x640', 4), { width: 1536, height: 682 });
+  assert.deepEqual(await size('640x360', 3), { width: 1280, height: 720 });
 });

@@ -106,3 +106,18 @@ test('personaje: la ruta anota que omite el personaje en la escena dibujada ([di
     assert.match(logs, /Personaje: omitido en escena\(s\) dibujada\(s\) 1/);
   } finally { await cleanup(app, dir); }
 });
+
+test('social_pro: si la IA de vídeo no puede con la escena, sigue por el vídeo de archivo en lugar de acabar en tarjeta', { skip: SKIP, timeout: 300_000 }, async () => {
+  setAgentLlmForTests(noLlm);
+  const { app, dir } = await setup([BIRD, CAFE]);
+  try {
+    const media = [{ kind: 'ai', prompt: 'una cafetería llena', query: 'busy cafe people' }];
+    const rp = (await run(app, { finishPreset: 'social_pro' }, media)).result.sceneSources[0];
+    assert.equal(rp.used, 'stock_photo', JSON.stringify(rp));
+    assert.equal(rp.requested, 'ai');
+    assert.match(rp.credit, /AutorCafe/);
+    assert.ok(rp.fallbackReason, 'explica por qué no se usó la IA');
+    // Sin el acabado profesional, el comportamiento de siempre: tarjeta con el motivo.
+    assert.equal((await run(app, {}, media)).result.sceneSources[0].used, 'text');
+  } finally { await cleanup(app, dir); }
+});
