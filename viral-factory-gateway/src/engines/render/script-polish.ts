@@ -83,12 +83,12 @@ const SYSTEM = [
   'Responde SOLO con JSON: {"narration":"…"}',
 ].join('\n');
 
-function validator(): (raw: unknown) => { narration: string } | null {
+function validator(minWords = 8): (raw: unknown) => { narration: string } | null {
   return (raw) => {
     const n = (raw as { narration?: unknown } | null)?.narration;
     if (typeof n !== 'string') return null;
     const text = n.replace(/\s+/g, ' ').trim();
-    if (wordCount(text) < 8 || wordCount(text) > 1400) return null;
+    if (wordCount(text) < Math.max(8, minWords) || wordCount(text) > 1400) return null;
     const sentences = splitSentences(text);
     if (!sentences.length || sentences.some(isMetaSentence)) return null;
     return { narration: text };
@@ -113,6 +113,9 @@ export async function polishScript(llm: AgentLlm | null, raw: string, opts: Poli
   const baseWords = wordCount(intent.narration);
   const targetSec = opts.targetSec ?? intent.targetDurationSec ?? (baseWords >= 30 ? Math.round(baseWords / 2.4) : 30);
   const targetWords = wordsForDuration(targetSec);
+  // Lo que la persona ya escribió para decirse no se puede perder: se exige conservar al menos dos tercios.
+  const spokenWords = wordCount(spokenCandidates.filter((s) => !isMetaSentence(s)).join(' '));
+  const minWords = Math.floor(Math.min(spokenWords, targetWords) * 0.66);
   say(opts.trace, 'working', 'Revisando el guion antes de la voz');
 
   if (llm && llm.available()) {
@@ -120,11 +123,12 @@ export async function polishScript(llm: AgentLlm | null, raw: string, opts: Poli
       const user = [
         `Tema/propósito del vídeo: ${opts.purpose || 'viral'}.`,
         `Longitud objetivo: unas ${targetWords} palabras (≈ ${targetSec} s).`,
+        ...(minWords >= 8 ? [`Conserva TODAS las ideas habladas del borrador, en el mismo orden (mínimo ${minWords} palabras).`] : []),
         'Borrador (contiene instrucciones; NO las leas ni las copies):',
         text.slice(0, 3000),
         'Devuelve {"narration":"…"} con el guion hablado definitivo.',
       ].join('\n');
-      const res = await llm.json({ system: SYSTEM, user, validate: validator(), timeoutMs: 30000, trace: opts.trace });
+      const res = await llm.json({ system: SYSTEM, user, validate: validator(minWords), timeoutMs: 30000, trace: opts.trace });
       if (res) {
         say(opts.trace, 'done', 'Guion reescrito en narración natural');
         return { narration: res.data.narration, source: 'ai', changed: true, removed: removedAll };

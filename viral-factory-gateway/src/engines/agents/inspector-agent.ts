@@ -164,20 +164,28 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
     const system = 'Eres el Inspector de calidad de un vídeo corto vertical. Recibes un fotograma por escena y juzgas solo lo que ves. '
       + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
       + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
+      + 'Los subtítulos salen a propósito de 1 a 3 palabras cada vez: ver solo un trozo de la frase es CORRECTO, no lo señales; unreadable_text es solo para letras que no se pueden leer. '
       + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
     const scores: number[] = [];
     if (prior.size) (evidence.notes ??= []).push(`visión: ${prior.size} escena(s) ya aprobadas en la preflight (tema, negro, estático); aquí solo se juzga la composición`);
     // El router acepta pocas imágenes por llamada (groq 2): lotes de 2 (o de 4 unidos en un mosaico), una llamada por lote (≤ 4 llamadas, 30 s cada una).
     const size = llm.visionBatch ?? BATCH;
+    let retryWaitMs = llm.visionRetryWaitMs ?? 0;
     for (let k = 0; k < images.length; k += size) {
       const batch = images.slice(k, k + size);
       const sceneNums = batch.map((im) => Number(im.label.replace('escena ', '')));
       const list = sceneNums.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
       const user = `Hay ${batch.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;
       let res: Awaited<ReturnType<AgentLlm['json']>> | null = null;
-      try {
-        res = await llm.json<VisionFrame[]>({ system, user, images: batch, validate: buildVisionValidator(new Set(sceneNums)), timeoutMs: 30000, trace: input.trace });
-      } catch { res = null; }
+      const ask = () => llm.json<VisionFrame[]>({ system, user, images: batch, validate: buildVisionValidator(new Set(sceneNums)), timeoutMs: 30000, trace: input.trace }).catch(() => null);
+      res = await ask();
+      if (!res && retryWaitMs > 0) {
+        // La revisión previa al montaje suele agotar el cupo por minuto del plan gratuito: se espera una sola vez a que se renueve.
+        const wait = retryWaitMs;
+        retryWaitMs = 0;
+        await new Promise((r) => setTimeout(r, wait));
+        res = await ask();
+      }
       if (!res) { (evidence.notes ??= []).push(`visión: lote de escenas ${sceneNums.join(', ')} descartado (sin respuesta válida)`); continue; }
       const frames = res.data as VisionFrame[];
       usedAi = true;

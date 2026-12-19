@@ -194,3 +194,17 @@ test('priorVision: usedAi no se activa si en esta inspección ninguna llamada de
   assert.equal(r.usedAi, false);
   assert.ok(llm.images >= 1, 'los fotogramas finales se siguen enviando');
 });
+
+test('visión con mosaico: lotes de 4 y un solo reintento en toda la inspección si el cupo por minuto estaba agotado', async () => {
+  const base = fakeLlm({ frames: okFrames });
+  let calls = 0;
+  const llm = { ...base, visionBatch: 4, visionRetryWaitMs: 1, async json<T>(p: Parameters<AgentLlm['json']>[0]) { calls++; return calls === 1 ? null : base.json<T>(p as never); } } as AgentLlm;
+  const ok = await inspectVideo(llm, baseInput({ scenes: eight }), fakeProbe({ async duration() { return 24; } }));
+  assert.equal(calls, 3, '2 lotes + 1 reintento');
+  assert.deepEqual(base.perCall, [4, 4]);
+  assert.equal(ok.evidence.framesChecked, 8);
+  calls = 0;
+  const dead = { ...llm, async json() { calls++; return null; } } as AgentLlm;
+  assert.equal((await inspectVideo(dead, baseInput({ scenes: eight }), fakeProbe({ async duration() { return 24; } }))).usedAi, false);
+  assert.equal(calls, 3, 'no reintenta cada lote');
+});

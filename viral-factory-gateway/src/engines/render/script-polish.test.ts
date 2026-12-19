@@ -110,3 +110,12 @@ test('escenas deletreadas: «Escena uno… Escena dos…» se bloquea sin IA y s
   const r = await polishScript(fakeLlm({ narration: GOOD }), raw, {});
   assert.equal(r.source, 'ai');
 });
+
+test('la IA no puede tirar contenido: si devuelve mucho menos de lo que la persona escribió, se usan las frases originales', async () => {
+  const ideas = 'El café de la mañana no te despierta como crees. Tu cuerpo ya produce cortisol al levantarte. Espera noventa minutos y sal a caminar al sol. Bebe primero un vaso grande de agua. Hazlo una semana y notarás la energía toda la tarde.';
+  const short = await polishScript(fakeLlm({ narration: '¿Sabes por qué el café no te despierta? Tu cuerpo ya está listo.' }), `${ideas} Narración en español.`, { targetSec: 30 });
+  assert.equal(short.source, 'rules');
+  assert.equal(short.narration, ideas);
+  const full = await polishScript(fakeLlm({ narration: ideas }), `${ideas} Narración en español.`, { targetSec: 30 });
+  assert.equal(full.source, 'ai');
+});

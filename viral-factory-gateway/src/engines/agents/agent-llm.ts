@@ -12,7 +12,8 @@ export interface AgentRouter {
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
-const DEFAULT_PROVIDERS = 'cloudflare,groq,openrouter';
+// Groq primero: su modelo planifica mucho mejor las escenas que el de Cloudflare, que queda de respaldo.
+const DEFAULT_PROVIDERS = 'groq,cloudflare,openrouter';
 
 export function agentsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.VF_AGENTS !== 'off';
@@ -74,7 +75,8 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
     }
     const res = await withTimeout(deps.router!.complete({
       preferredProvider: provider as AiCompleteRequest['preferredProvider'],
-      systemPrompt: system, prompt: user, responseFormat: 'json',
+      // Los planes gratuitos reservan maxTokens del cupo por minuto: se pide lo justo.
+      systemPrompt: system, prompt: user, responseFormat: 'json', maxTokens: images?.length ? 1200 : 3000,
       ...(images?.length ? { images } : {}),
     }), timeoutMs);
     return { text: res.text, model: res.model };
@@ -83,7 +85,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
   return {
     available,
     vision,
-    ...(deps.mosaic ? { visionBatch: 4 } : {}),
+    ...(deps.mosaic ? { visionBatch: 4, visionRetryWaitMs: 45_000 } : {}),
     quota: () => { try { return deps.textGen?.remaining(); } catch { return undefined; } },
     async json<T>(p: {
       system: string; user: string; validate: (raw: unknown) => T | null;

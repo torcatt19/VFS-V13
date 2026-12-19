@@ -229,3 +229,15 @@ test('corrección de sonoridad: usa el resumen de ebur128, ignora el silencio y 
   assert.equal(loudnessCorrection(log('-70.0')), undefined);
   assert.equal(loudnessCorrection('sin medida'), undefined);
 });
+
+test('subtitulos social_pro: una linea nunca une el final de una frase con el principio de la siguiente', () => {
+  const said = 'no te despierta como crees tu cuerpo ya produce cortisol dos comas bien'.split(' ');
+  const voiceWords = said.map((w, i) => ({ w, start: i * 0.4, end: i * 0.4 + 0.35 }));
+  const scenes = [{ durationSec: 2, narration: '¿No te despierta como crees?' }, { durationSec: 3, narration: 'Tu cuerpo ya produce cortisol. 2 comas, bien.' }];
+  const linesOf = (preset?: 'social_pro') => [...new Set(buildViralAssSubtitles({ width: 1080, height: 1920, subtitleStyle: 'hormozi', scenes, voiceWords, ...(preset ? { finishPreset: preset } : {}) })
+    .split('\n').filter((l) => l.startsWith('Dialogue: 0,')).map((d) => d.split(',,').pop()!.replace(/\{[^}]*\}/g, '').trim().toLowerCase()))];
+  const lines = linesOf('social_pro');
+  assert.ok(lines.every((l) => !/crees tu|cortisol dos/.test(l)), lines.join(' | '));
+  assert.equal(lines.join(' '), said.join(' '), 'no se pierde ninguna palabra');
+  assert.ok(linesOf().some((l) => /crees tu/.test(l)), 'sin preset, como siempre');
+});

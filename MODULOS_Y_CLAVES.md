@@ -67,7 +67,7 @@ Variables opcionales en `viral-factory-gateway/.env` (ver `.env.example`):
 | Variable | Defecto | Para qué |
 |---|---|---|
 | `VF_AGENTS` | `auto` | `off` apaga los agentes (reglas) |
-| `VF_AGENT_PROVIDERS` | `cloudflare,groq,openrouter` | orden de proveedores |
+| `VF_AGENT_PROVIDERS` | `groq,cloudflare,openrouter` | orden de proveedores |
 | `VF_INSPECTOR_VISION` | `auto` | visión del Inspector |
 | `VF_INSPECTOR_MIN_SCORE` | `70` | nota mínima |
 | `VF_INSPECTOR_MAX_RETRIES` | `1` | arreglos automáticos |

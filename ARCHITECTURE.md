@@ -94,7 +94,7 @@ Tres agentes mejoran cada vídeo y caen a las reglas de siempre cuando no hay IA
 |---|---|---|---|
 | Director | ruta de cada escena (IA / stock / propio), estilo de escena, subtítulos, personaje y su posición | 1 llamada (+1 de reparación) | reglas actuales |
 | Productor | voz, ambiente y mezcla de audio (`audioMix`: loudness, bajada de música) | 1 (+1) | mezcla por reglas |
-| Inspector | revisa el vídeo ya terminado (fotogramas, volumen, banderas de clips), puntúa y propone arreglos | ≤ 8 llamadas de visión, en lotes de ≤ 2 fotogramas | informe por reglas |
+| Inspector | revisa el vídeo ya terminado (fotogramas, volumen, banderas de clips), puntúa y propone arreglos | ≤ 4 llamadas de visión; hasta 4 fotogramas unidos en una imagen | informe por reglas |
 
 - Proveedores: `VF_AGENT_PROVIDERS` (Cloudflare, Groq, OpenRouter). La visión usa Groq/OpenRouter. Los modelos que ven imágenes están en `VISION_MODELS` (`engines/ai/router.ts`): si un proveedor retira el suyo, los informes pasan a «reglas» y hay que actualizar esa lista.
 - Cada informe dice si actuó «IA» o «reglas». Si el cupo se agota a mitad (Director sí, Productor no), el vídeo sale con el plan del Director y la mezcla por reglas.
@@ -117,7 +117,7 @@ Tres agentes mejoran cada vídeo y caen a las reglas de siempre cuando no hay IA
 | Variable | Defecto | Efecto |
 |---|---|---|
 | `VF_AGENTS` | `auto` | `off` = reglas actuales, ningún agente corre |
-| `VF_AGENT_PROVIDERS` | `cloudflare,groq,openrouter` | orden de proveedores de los agentes |
+| `VF_AGENT_PROVIDERS` | `groq,cloudflare,openrouter` | orden de proveedores de los agentes |
 | `VF_INSPECTOR_VISION` | `auto` | visión del Inspector |
 | `VF_INSPECTOR_MIN_SCORE` | `70` | nota mínima para aprobar |
 | `VF_INSPECTOR_MAX_RETRIES` | `1` | arreglos automáticos por vídeo |

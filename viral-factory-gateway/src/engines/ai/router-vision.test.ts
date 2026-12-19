@@ -25,7 +25,9 @@ test('una clave pegada en *_DEFAULT_MODEL no se usa como nombre de modelo', () =
   for (const bad of [FAKE_KEY, `sk-or-v1-${'0f'.repeat(32)}`, `grok_${'0f'.repeat(16)}_${'ab'.repeat(32)}`]) {
     const m: string[] = router({ groq: bad }).getModelCandidates('groq', { prompt: 'x' }, false);
     assert.ok(!m.includes(bad));
-    assert.equal(m[0], 'llama-3.3-70b-versatile');
+    assert.equal(m[0], 'openai/gpt-oss-120b');
   }
-  assert.equal(router({ groq: 'openai/gpt-oss-120b' }).getModelCandidates('groq', { prompt: 'x' }, false)[0], 'openai/gpt-oss-120b');
+  assert.equal(router({ groq: 'openai/gpt-oss-20b' }).getModelCandidates('groq', { prompt: 'x' }, false)[0], 'openai/gpt-oss-20b');
+  // Un modelo retirado que siga en la configuración tampoco se intenta.
+  assert.ok(!router({ groq: 'llama-3.3-70b-versatile' }).getModelCandidates('groq', { prompt: 'x' }, false).includes('llama-3.3-70b-versatile'));
 });
