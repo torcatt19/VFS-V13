@@ -356,3 +356,12 @@ test('socialFinishFor: solo 9:16 con la preferencia activada', async () => {
   assert.equal(socialFinishFor(false, '9:16'), undefined);
   assert.equal(socialFinishFor(undefined, '9:16'), undefined);
 });
+
+test('las búsquedas del Director llegan al Gateway y se descartan si la persona cambia la escena', async () => {
+  const { applyAgentSuggestions } = await import('./createVideoView.ts');
+  const media = [{ kind: 'stock' as const, query: 'glass water', queries: ['glass water', 'person drinking'] }, { kind: 'ai' as const, prompt: 'a person', query: 'person kitchen' }];
+  const out = applyAgentSuggestions([emptyEdit(), emptyEdit()], media, [true, true]);
+  assert.deepEqual(buildSceneMedia(out), [{ kind: 'stock', query: 'glass water', queries: ['glass water', 'person drinking'] }, { kind: 'ai', prompt: 'a person', query: 'person kitchen', queries: ['person kitchen'] }]);
+  const changed = [{ ...out[0], query: 'playa' }, { ...out[1], prompt: 'un tren' }];
+  assert.deepEqual(buildSceneMedia(changed), [{ kind: 'stock', query: 'playa' }, { kind: 'ai', prompt: 'un tren' }]);
+});

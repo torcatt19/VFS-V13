@@ -24,12 +24,12 @@ const CONSPIRACY = item('plandemia', 'Cafe lleno de gente: la falsa plandemia qu
 const BIRD = item('bird', 'Bird flying over a lake', 'AutorPajaro');
 const CAFE = item('cafe', 'Busy cafe with people drinking coffee', 'AutorCafe');
 
-async function setup(items: unknown[] | ((query: string) => unknown[]), searches: Array<{ query: string; type: string }> = []) {
+async function setup(items: unknown[] | ((query: string) => unknown[]), searches: Array<{ query: string; type: string }> = [], videos: unknown[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vf_srr_'));
   const png = path.join(dir, 'p.png');
   assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1920:d=1', '-frames:v', '1', png]).status, 0);
   const { app, ctx } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
-  (ctx.mediaEngine as unknown as { search: unknown }).search = async (p: { query: string; type: string }) => { searches.push({ query: p.query, type: p.type }); const list = typeof items === 'function' ? items(p.query) : items; return { cached: false, query: p.query, originalQuery: p.query, total: list.length, sourcesQueried: ['simulado'], items: p.type === 'photo' ? list : [] }; };
+  (ctx.mediaEngine as unknown as { search: unknown }).search = async (p: { query: string; type: string }) => { searches.push({ query: p.query, type: p.type }); const list = typeof items === 'function' ? items(p.query) : items; return { cached: false, query: p.query, originalQuery: p.query, total: p.type === 'photo' ? list.length : videos.length, sourcesQueried: ['simulado'], items: p.type === 'photo' ? list : [...videos] }; };
   (ctx.mediaEngine as unknown as { fetchProxiedAsset: unknown }).fetchProxiedAsset = async () => ({ buffer: fs.readFileSync(png), contentType: 'image/png' });
   return { app, dir };
 }
@@ -220,6 +220,20 @@ test('visión sin cupo (null): tras 2 respuestas null seguidas no se vuelve a ll
     const sources = job.result.sceneSources as Array<{ used: string; visualPick?: unknown }>;
     assert.equal(sources.length, 3);
     assert.ok(sources.every((s) => s.used === 'stock_photo' && s.visualPick === undefined), JSON.stringify(sources));
+    assert.equal(calls.length, 2);
+  } finally { await cleanup(app, dir); }
+});
+
+test('social_pro + visión: si rechaza los vídeos, mira las fotos antes de conformarse con un vídeo malo', { skip: SKIP, timeout: 300_000 }, async () => {
+  const calls: VisionCall[] = [];
+  const asVideo = (x: ReturnType<typeof water>) => ({ ...x, id: `v-${x.id}`, type: 'video', duration: 6, downloadUrl: x.downloadUrl.replace('.png', '.mp4') });
+  setAgentLlmForTests(visionLlm([{ best: 0, score: 90, reason: 'animales' }, { best: 1, score: 88, reason: 'vaso de agua' }], calls));
+  const { app, dir } = await setup([GLASS, POUR], undefined, [asVideo(DOG), asVideo(FISH)]);
+  try {
+    const rp = (await run(app, { finishPreset: 'social_pro' }, [{ kind: 'stock', query: 'glass of water' }], WATER_SCRIPT)).result.sceneSources[0];
+    assert.equal(rp.used, 'stock_photo', JSON.stringify(rp));
+    assert.match(rp.credit, /AutorVaso|AutorChorro/);
+    assert.doesNotMatch(rp.credit, /relevancia baja/);
     assert.equal(calls.length, 2);
   } finally { await cleanup(app, dir); }
 });
