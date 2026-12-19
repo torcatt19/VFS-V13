@@ -29,7 +29,7 @@ export const scriptPolishCache = new ScriptPolishCache();
 /** polishScript con caché (solo cuando hay IA que pueda reescribir; con llm null no se consulta ni se guarda). */
 export async function polishScriptCached(llm: AgentLlm | null, licenseId: string, raw: string, opts: PolishOpts = {}, cache: ScriptPolishCache = scriptPolishCache): Promise<PolishResult> {
   if (!llm) return polishScript(null, raw, opts);
-  const key = ScriptPolishCache.key(licenseId, raw, opts.mode ?? 'auto');
+  const key = ScriptPolishCache.key(licenseId, raw, `${opts.mode ?? 'auto'}${opts.social ? ':social' : ''}`);
   const hit = cache.get(key);
   if (hit) return hit;
   const res = await polishScript(llm, raw, opts);

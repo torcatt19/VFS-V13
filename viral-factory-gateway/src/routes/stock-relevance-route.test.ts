@@ -260,7 +260,7 @@ test('social_pro + visión: la segunda búsqueda se puntúa con sus palabras y n
 test('social_pro: el motor IA gratuito solo se prueba en escenas clave, un motor que falla no se repite y los créditos vuelven', { skip: SKIP, timeout: 300_000 }, async () => {
   setAgentLlmForTests(noLlm);
   let posts = 0;
-  const srv = http.createServer((req, res) => { if (req.method === 'POST') posts++; req.resume(); res.statusCode = 500; res.end('{"error":"simulado"}'); });
+  const srv = http.createServer((req, res) => { req.resume(); res.setHeader('content-type', 'application/json'); if (req.method === 'POST') { posts++; res.end('{"id":"trabajo1","status":"queued"}'); } else res.end('{"status":"failed","error":"simulado"}'); });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   const { app, dir } = await setup([CAFE, item('cafe2', 'Coffee cup in a cafe', 'AutorTaza'), item('cafe3', 'People in cafe', 'AutorGente'), item('cafe4', 'Cafe table', 'AutorMesa')], undefined, [], { REMOTE_GPU_URL: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, REMOTE_GPU_MODEL: 'wan-2.2' });
   const credits = async () => (await app.inject({ method: 'GET', url: '/v1/account/usage', headers: H })).json().account.creditsUsed as number;
@@ -274,8 +274,7 @@ test('social_pro: el motor IA gratuito solo se prueba en escenas clave, un motor
     assert.match(String(src[1].fallbackReason), /reservado para las escenas clave/);
     assert.doesNotMatch(String(src[0].fallbackReason), /reservado/);
     assert.equal(posts, 1, 'el motor roto se prueba una sola vez en todo el vídeo');
-    const base = await credits();
-    await run(app, { finishPreset: 'social_pro' }, media.map(() => ({ kind: 'stock', query: 'busy cafe people' })), 'Una cafetería llena de gente. El café sale caliente. La gente charla sin prisa. El camarero sonríe a todos. Vuelve mañana a primera hora.');
-    assert.equal(base - before, (await credits()) - base, 'un vídeo con IA fallida cuesta lo mismo que uno sin IA');
+    const per = loadGatewayConfig({ NODE_ENV: 'test' }).engines.render.creditCostGenerate;
+    assert.equal((await credits()) - before, per, 'solo se cobra el vídeo: el intento IA fallido se devolvió');
   } finally { srv.close(); await cleanup(app, dir); }
 });

@@ -13,7 +13,7 @@ export function alignWords(script: string, heard: TimedWord[]): TimedWord[] | nu
   const ear = heard.filter((h) => norm(h.w) && Number.isFinite(h.start) && Number.isFinite(h.end) && h.end > h.start);
   const n = words.length;
   const m = ear.length;
-  if (!n || !m) return null;
+  if (!n || !m || n * m > 4_000_000) return null;
 
   // Subsecuencia común más larga entre guion y transcripción.
   const a = words.map(norm);
@@ -35,22 +35,27 @@ export function alignWords(script: string, heard: TimedWord[]): TimedWord[] | nu
     while (last + 1 < n && !out[last + 1]) last++;
     const count = last - i + 1;
     const next = out[last + 1]?.start;
-    const from = i ? out[i - 1]!.end : Math.max(0, (next ?? 0) - 0.3 * count);
-    const step = Math.max(0.05, ((next ?? from + 0.3 * count) - from) / count);
+    let from = i ? out[i - 1]!.end : Math.max(0, (next ?? 0) - 0.3 * count);
+    // Sin hueco entre las vecinas: se roba un poco a la anterior para que los tiempos no retrocedan.
+    if (next !== undefined && next - from < 0.05 * count) {
+      from = Math.max(i ? out[i - 1]!.start : 0, next - 0.05 * count);
+      if (i) out[i - 1]!.end = Math.max(out[i - 1]!.start + 0.01, Math.min(out[i - 1]!.end, from));
+    }
+    const step = Math.max(0.01, ((next ?? from + 0.3 * count) - from) / count);
     for (let k = 0; k < count; k++) out[i + k] = { w: words[i + k], start: from + k * step, end: from + (k + 1) * step };
     i = last;
   }
   return out as TimedWord[];
 }
 
-type Transcribe = (p: { audioBase64: string; mimeType: string; language: string; wordTimestamps: true }) => Promise<{ words?: TimedWord[] }>;
+type Transcribe = (p: { audioBase64: string; mimeType: string; wordTimestamps: true }) => Promise<{ words?: TimedWord[] }>;
 
 /** Tiempos reales de cada palabra escuchando la voz. null si no hay transcripción a tiempo o no casa con el guion. */
 export async function exactVoiceWords(transcribe: Transcribe, p: { audioBase64: string; mimeType: string; script: string; timeoutMs?: number }): Promise<TimedWord[] | null> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const heard = await Promise.race([
-      transcribe({ audioBase64: p.audioBase64, mimeType: p.mimeType, language: 'es', wordTimestamps: true }),
+      transcribe({ audioBase64: p.audioBase64, mimeType: p.mimeType, wordTimestamps: true }),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), p.timeoutMs ?? 20_000); }),
     ]);
     return heard?.words?.length ? alignWords(p.script, heard.words) : null;

@@ -45,3 +45,10 @@ test('exactVoiceWords: usa la transcripción; fallo, silencio, retraso o desajus
   assert.equal(await exactVoiceWords(async () => ({ words: heard('nada que ver') }), p), null);
   assert.equal(await exactVoiceWords(() => new Promise(() => {}), { ...p, timeoutMs: 20 }), null);
 });
+
+test('alignWords: sin hueco entre vecinas, los tiempos siguen en orden', () => {
+  const ear = [{ w: 'uno', start: 0, end: 1 }, { w: 'tres', start: 1, end: 2 }, { w: 'cuatro', start: 2, end: 3 }, { w: 'cinco', start: 3, end: 4 }, { w: 'seis', start: 4, end: 5 }];
+  const out = alignWords('uno 2 tres cuatro cinco seis', ear)!;
+  assert.equal(out.length, 6);
+  out.forEach((x, i) => { assert.ok(x.end > x.start, JSON.stringify(out)); if (i) assert.ok(x.start >= out[i - 1].end - 1e-9, JSON.stringify(out)); });
+});

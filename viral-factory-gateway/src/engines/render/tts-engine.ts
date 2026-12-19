@@ -713,7 +713,7 @@ export class TtsEngine {
         audioUrl: saved?.url,
         durationSec,
         durationMs: Math.round(durationSec * 1000),
-        words,
+        words, wordsEstimated: true,
       };
     } finally {
       for (const f of [txtFile, psFile, wavFile]) {
@@ -827,7 +827,7 @@ export class TtsEngine {
               audioUrl: saved?.url,
               durationSec,
               durationMs: durationSec ? Math.round(durationSec * 1000) : undefined,
-              words,
+              words, wordsEstimated: true,
             };
           } catch (err) {
             const status = err instanceof HttpTtsError ? err.status : 500;
@@ -877,7 +877,7 @@ export class TtsEngine {
               audioUrl: saved?.url,
               durationSec: estDur,
               durationMs: Math.round(estDur * 1000),
-              words,
+              words, wordsEstimated: true,
             };
           } catch (err) {
             const status = err instanceof HttpTtsError ? err.status : 500;

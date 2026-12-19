@@ -37,3 +37,15 @@ export function createAiSceneBudget(specs: Array<{ kind: string }>, limits = { s
     isDead: (engine) => dead.has(engine),
   };
 }
+
+interface ChildJob { status: string; creditsRefunded?: boolean }
+
+/**
+ * Cierra un intento IA fallido devolviendo los créditos UNA vez. El trabajo hijo ya se reembolsa solo al fallar o cancelarse;
+ * si sigue en marcha (se agotó la espera) se cancela para no dejar el motor ocupado. Sin hijo (falló el envío), devuelve la ruta.
+ */
+export async function settleFailedAiJob<J extends ChildJob>(deps: { get: () => J | undefined; cancel: (job: J) => Promise<unknown>; refund: () => void }): Promise<void> {
+  const child = deps.get();
+  if (child && !['completed', 'failed', 'cancelled'].includes(child.status)) await deps.cancel(child).catch(() => undefined);
+  if (!deps.get()?.creditsRefunded) deps.refund();
+}

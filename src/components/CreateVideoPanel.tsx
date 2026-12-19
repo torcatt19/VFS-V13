@@ -25,7 +25,7 @@ import {
   type SingleJobView,
 } from '../studio/enginesClient.ts';
 import { qcSummary } from '../studio/enginesView.ts';
-import {
+import { socialFinishFor,
   buildChoices,
   mergeAgentPlan,
   revertSuggestions,
@@ -362,7 +362,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
     setPolishing(true);
     setPolishError(null);
     try {
-      const r = await polishScript(cfgRef.current, { script: script.trim() });
+      const r = await polishScript(cfgRef.current, { script: script.trim(), finishPreset: socialFinishFor(socialFinish, aspect) });
       const next = applyPolished({ script, undo: undoScript }, r.narration);
       setScript(next.script);
       setUndoScript(next.undo);

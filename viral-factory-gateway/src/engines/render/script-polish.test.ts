@@ -119,3 +119,15 @@ test('la IA no puede tirar contenido: si devuelve mucho menos de lo que la perso
   const full = await polishScript(fakeLlm({ narration: ideas }), `${ideas} Narración en español.`, { targetSec: 30 });
   assert.equal(full.source, 'ai');
 });
+
+test('social: pide gancho, giro y cierre sin inventar; sin social, las instrucciones de siempre', async () => {
+  const asked: string[] = [];
+  const llm = { available: () => true, vision: () => false, async json(p: { system: string }) { asked.push(p.system); return null; } } as unknown as AgentLlm;
+  await polishScript(llm, `${GOOD} Narración en español.`, { social: true });
+  await polishScript(llm, `${GOOD} Narración en español.`);
+  assert.match(asked[0], /giro/);
+  assert.match(asked[0], /solo con las ideas que el borrador ya contiene/);
+  assert.doesNotMatch(asked[0], /contenido real/);
+  assert.doesNotMatch(asked[1], /giro/);
+  assert.match(asked[1], /8 a 14 palabras/);
+});
