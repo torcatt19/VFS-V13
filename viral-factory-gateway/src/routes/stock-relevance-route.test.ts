@@ -97,13 +97,12 @@ test('social_pro: todo bajo el mínimo pero con ≥ 20 → se usa el mejor con n
   } finally { await cleanup(app, dir); }
 });
 
-test('personaje: no se superpone en una escena dibujada ([dibujo:x]) y se anota', { skip: SKIP, timeout: 300_000 }, async () => {
+test('personaje: la ruta anota que omite el personaje en la escena dibujada ([dibujo:x]) (el reparto real de overlays se prueba en stock-selection.test.ts)', { skip: SKIP, timeout: 300_000 }, async () => {
   setAgentLlmForTests(noLlm);
   const { app, dir } = await setup([CAFE]);
   try {
-    const job = await run(app, { character: { id: 'char_1797556729233', mode: 'auto' } }, [{ kind: 'text', prompt: '[dibujo:growth] Una cafetería llena de gente a primera hora.' }]);
+    const job = await run(app, { character: { id: 'no-importa', mode: 'auto' } }, [{ kind: 'text', prompt: '[dibujo:growth] Una cafetería llena de gente a primera hora.' }]);
     const logs = (job.logs as string[]).join('\n');
     assert.match(logs, /Personaje: omitido en escena\(s\) dibujada\(s\) 1/);
-    assert.doesNotMatch(logs, /Personaje: .* en 1 escena/);
   } finally { await cleanup(app, dir); }
 });

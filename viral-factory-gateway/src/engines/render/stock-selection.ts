@@ -13,7 +13,7 @@ export const MIN_FALLBACK_RELEVANCE = 20;
  * mayúsculas, en español e inglés, y rechaza el recurso sea cual sea su puntuación y su fuente (internet_archive incluida).
  */
 const DENYLIST: ReadonlyArray<RegExp> = [
-  /\bplandemia/, /\bconspira/, /\bfalsa pandemia/, /\bfake news\b/, /\bbulos?\b/, /\bhoax/, /\billuminati/,
+  /\bplandemi/, /\bconspira/, /\bfalsa pandemia/, /\bfake news\b/, /\bbulos?\b/, /\bhoax/, /\billuminati/,
   /\bnuevo orden mundial/, /\bnew world order/, /\bflat earth/, /\btierra plana/, /\bchemtrail/, /\banti[\s-]?vacun/, /\banti[\s-]?vax/,
   /\bqanon/, /\bpropaganda/, /\bnsfw\b/, /\bexplicit/, /\bporn/, /\bxxx\b/, /\berotic/, /\bnude\b/, /\bnaked\b/, /\bdesnud/, /\bsexy\b/, /\bsexual/,
 ];
@@ -84,9 +84,10 @@ export function selectStock<T extends StockItemLike>(
   return { ranked: fallback.map((s) => ({ item: s.item, score: s.score, low: true })), rejections, lowRelevance: fallback.length > 0 };
 }
 
-/** Los 5 primeros motivos de descarte, legibles («título» · motivo · puntuación). */
+/** Los 5 primeros motivos de descarte, legibles («título» · motivo · puntuación). Primero lista negra y descargas, después lo demás. */
 export function summarizeRejections(rejections: StockRejection[], max = 5): string[] {
-  return rejections.slice(0, max).map((r) => `«${String(r.title || r.id).slice(0, 50)}» ${r.reason}${typeof r.score === 'number' ? ` ${r.score}/100` : ''}${r.reason === 'denylist' && r.detail ? ` (${r.detail})` : ''}${r.source ? ` [${r.source}]` : ''}`);
+  const prio = (r: StockRejection) => (r.reason === 'denylist' || r.reason === 'descarga' ? 0 : 1);
+  return rejections.map((r, i) => ({ r, i })).sort((a, b) => prio(a.r) - prio(b.r) || a.i - b.i).map((x) => x.r).slice(0, max).map((r) => `«${String(r.title || r.id).slice(0, 50)}» ${r.reason}${typeof r.score === 'number' ? ` ${r.score}/100` : ''}${r.reason === 'denylist' && r.detail ? ` (${r.detail})` : ''}${r.source ? ` [${r.source}]` : ''}`);
 }
 
 /** Consulta del Director (stockQuery / visualPrompt) sin etiquetas `[dibujo:x]` ni corchetes. */
@@ -123,4 +124,19 @@ export function isDrawnScene(spec: { kind?: string; prompt?: string } | undefine
   if (report?.used === 'animation') return true;
   if (/\[dibujo:[a-z_]{3,24}\]/.test(String(spec?.prompt || ''))) return true;
   return /\bblender\b/i.test(String(report?.credit || ''));
+}
+
+/**
+ * Beats del personaje por escena: las dibujadas (Blender / stickman / tarjeta [dibujo:x]) llevan 'none' (saldrían dos personajes);
+ * el resto conserva el beat del estilo. `undefined` si no hay nada que decir (comportamiento anterior).
+ */
+export function characterBeatsFor(
+  specs: Array<{ kind?: string; prompt?: string } | undefined>,
+  reports: Array<{ used?: string; credit?: string } | undefined>,
+  styleBeats: Array<string | undefined> | undefined,
+): { beats: Array<string | undefined> | undefined; drawn: number[] } {
+  const drawn: number[] = [];
+  specs.forEach((sp, i) => { if (isDrawnScene(sp, reports[i])) drawn.push(i); });
+  if (!drawn.length) return { beats: styleBeats, drawn };
+  return { beats: specs.map((_, i) => (drawn.includes(i) ? 'none' : styleBeats?.[i])), drawn };
 }
