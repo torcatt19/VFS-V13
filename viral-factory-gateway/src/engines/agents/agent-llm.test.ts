@@ -170,3 +170,36 @@ test('visión: varios fotogramas viajan en un solo mosaico y el prompt explica l
   assert.equal(seen[1].images?.length, 2);
   assert.equal(seen[1].prompt, 'u');
 });
+
+const visionCase = (fail: string[], opts: { configured?: string[]; env?: Record<string, string>; providers?: string[] } = {}) => {
+  const asked: string[] = [];
+  const strict: unknown[] = [];
+  const router = { getHealth: () => ({ configuredProviders: opts.configured ?? ['groq', 'gemini', 'openrouter'] }), async complete(req: { preferredProvider?: string; strictProvider?: boolean }) { asked.push(String(req.preferredProvider)); strict.push(req.strictProvider); if (fail.includes(String(req.preferredProvider))) throw new Error('429'); return { text: '{"ok":1}', model: 'm' } as never; } };
+  const llm = createAgentLlm({ router, env: opts.env ?? {} });
+  return { asked, strict, llm, run: () => llm.json({ system: 's', user: 'u', images: [{ label: 'escena 0', base64: 'AA' }], validate, ...(opts.providers ? { providers: opts.providers } : {}) }) };
+};
+
+test('visión: gemini va antes que groq; si falla, sigue groq', async () => {
+  const a = visionCase([]);
+  assert.equal((await a.run())?.meta.provider, 'gemini');
+  assert.deepEqual(a.asked, ['gemini']);
+  const b = visionCase(['gemini']);
+  assert.equal((await b.run())?.meta.provider, 'groq');
+  assert.deepEqual(b.asked, ['gemini', 'groq']);
+  assert.ok(b.strict.every((x) => x === true), 'cada intento va solo a su proveedor');
+});
+
+test('providers limita la llamada: con [gemini] no se toca groq', async () => {
+  const a = visionCase(['gemini'], { providers: ['gemini'] });
+  assert.equal(await a.run(), null);
+  assert.deepEqual(a.asked, ['gemini']);
+  assert.equal(a.llm.canUse?.('gemini', true), true);
+  assert.equal(visionCase([], { configured: ['groq'] }).llm.canUse?.('gemini', true), false);
+});
+
+test('visión: VF_AGENT_PROVIDERS filtra proveedores y basta con gemini configurado', async () => {
+  const a = visionCase([], { env: { VF_AGENT_PROVIDERS: 'groq,cloudflare' } });
+  await a.run();
+  assert.deepEqual(a.asked, ['groq']);
+  assert.equal(visionCase([], { configured: ['gemini'] }).llm.vision(), true);
+});

@@ -35,11 +35,15 @@ export interface AgentLlm {
     user: string;
     validate: (raw: unknown) => T | null;
     images?: LabeledImageInput[];
+    /** Limita y ordena los proveedores de esta llamada (por defecto, el orden general). */
+    providers?: string[];
     timeoutMs?: number;
     trace?: AgentTrace;
   }): Promise<{ data: T; meta: AgentCallMeta } | null>;
   available(): boolean;
   vision(): boolean;
+  /** ¿Está configurado ese proveedor para texto o para imágenes? */
+  canUse?(provider: string, withImages: boolean): boolean;
   /** Cupo de IA de texto que queda hoy (undefined = sin generador de texto o sin datos). */
   quota?(): number | undefined;
 }

@@ -33,3 +33,17 @@ test('una clave pegada en *_DEFAULT_MODEL no se usa como nombre de modelo', () =
   // Un modelo retirado que siga en la configuración tampoco se intenta.
   assert.ok(!router({ groq: 'llama-3.3-70b-versatile' }).getModelCandidates('groq', { prompt: 'x' }, false).includes('llama-3.3-70b-versatile'));
 });
+
+test('gemini: modelos vigentes para texto y visión; los 2.x retirados no se intentan aunque sigan configurados', () => {
+  for (const withImages of [true, false]) {
+    const m: string[] = router({ gemini: 'gemini-2.5-flash' }).getModelCandidates('gemini', { prompt: 'x' }, withImages);
+    assert.equal(m[0], 'gemini-3.5-flash-lite');
+    assert.ok(!m.some((x) => /gemini-2\.[05]-flash$/.test(x)), m.join());
+  }
+});
+
+test('strictProvider: solo se usa el proveedor pedido, sin saltar a otros', () => {
+  const r = new AiRouterEngine({ defaultModels: {}, engines: { ai: { priority: ['groq', 'gemini'], rotationMode: 'round_robin' } } } as any, { hasKeys: () => true, canAttempt: () => true } as any) as any;
+  assert.deepEqual(r.buildProviderOrder({ prompt: 'x', preferredProvider: 'gemini', strictProvider: true }), ['gemini']);
+  assert.ok(r.buildProviderOrder({ prompt: 'x', preferredProvider: 'gemini' }).length > 1);
+});

@@ -13,7 +13,11 @@ export interface AgentRouter {
 
 const DEFAULT_TIMEOUT_MS = 15000;
 // Groq primero: su modelo planifica mucho mejor las escenas que el de Cloudflare, que queda de respaldo.
-const DEFAULT_PROVIDERS = 'groq,cloudflare,openrouter';
+const DEFAULT_PROVIDERS = 'groq,cloudflare,openrouter,gemini';
+// Con imágenes, Gemini primero: su plan gratuito da mucho más cupo de visión que el de Groq.
+const VISION_PROVIDERS = ['gemini', 'groq', 'openrouter'];
+/** Un proveedor lento no puede gastar el plazo de los siguientes. */
+const VISION_ATTEMPT_MS = 12_000;
 
 export function agentsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.VF_AGENTS !== 'off';
@@ -48,19 +52,20 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
   const env = deps.env ?? process.env;
   const order = (env.VF_AGENT_PROVIDERS || DEFAULT_PROVIDERS).split(',').map((s) => s.trim()).filter(Boolean);
 
+  const visionOrder = env.VF_AGENT_PROVIDERS ? VISION_PROVIDERS.filter((p) => order.includes(p)) : VISION_PROVIDERS;
+
   const routerProviders = (): readonly string[] => {
     try { return deps.router?.getHealth().configuredProviders ?? []; } catch { return []; }
   };
   const vision = (): boolean => {
     if (!agentsEnabled(env) || !deps.router) return false;
-    const p = routerProviders();
-    return p.includes('groq') || p.includes('openrouter');
+    return visionOrder.some((p) => usable(p, true));
   };
   const usable = (provider: string, withImages: boolean): boolean => {
     if (provider === 'cloudflare') return !!deps.textGen && !withImages;
     if (!deps.router) return false;
     if (!routerProviders().includes(provider)) return false;
-    return !withImages || provider === 'groq' || provider === 'openrouter';
+    return !withImages || VISION_PROVIDERS.includes(provider);
   };
   const available = (): boolean => agentsEnabled(env) && order.some((p) => usable(p, false));
 
@@ -76,6 +81,8 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
     const res = await withTimeout(deps.router!.complete({
       preferredProvider: provider as AiCompleteRequest['preferredProvider'],
       systemPrompt: system, prompt: user, responseFormat: 'json', maxTokens: images?.length ? 2000 : 4096,
+      // Con imágenes, sin saltos internos del router: podría acabar en un modelo que no las ve.
+      ...(images?.length ? { strictProvider: true } : {}),
       ...(images?.length ? { images } : {}),
     }), timeoutMs);
     return { text: res.text, model: res.model };
@@ -84,11 +91,12 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
   return {
     available,
     vision,
+    canUse: (provider, withImages) => agentsEnabled(env) && (withImages ? visionOrder : order).includes(provider) && usable(provider, withImages),
     ...(deps.mosaic ? { visionBatch: 4, visionRetryWaitMs: 45_000 } : {}),
     quota: () => { try { return deps.textGen?.remaining(); } catch { return undefined; } },
     async json<T>(p: {
       system: string; user: string; validate: (raw: unknown) => T | null;
-      images?: LabeledImageInput[]; timeoutMs?: number;
+      images?: LabeledImageInput[]; providers?: string[]; timeoutMs?: number;
       trace?: AgentTrace;
     }): Promise<{ data: T; meta: AgentCallMeta } | null> {
       const tr = p.trace;
@@ -113,14 +121,16 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
           userText += `\n\nLos ${panels.length} fotogramas van unidos en UNA sola imagen, en paneles de izquierda a derecha y de arriba abajo: ${panels.map((im, i) => `panel ${i + 1} = ${im.label}`).join('; ')}. Cada panel cuenta como una imagen (framesSeen = número de paneles que ves). Júzgalos por separado.`;
         } catch { images = panels; userText = p.user; }
       }
-      for (const provider of order) {
-        if (!usable(provider, withImages)) continue;
+      const base = withImages ? visionOrder : order;
+      const candidates = (p.providers ? p.providers.filter((x) => base.includes(x)) : base).filter((x) => usable(x, withImages));
+      for (const [idx, provider] of candidates.entries()) {
         const left = () => deadline - now();
         if (left() <= 0) break;
         const started = now();
         let r: { text: string; model: string };
         try {
-          r = await callOnce(provider, p.system, userText, images, Math.min(timeoutMs, left()));
+          const cap = withImages && idx < candidates.length - 1 ? VISION_ATTEMPT_MS : timeoutMs;
+          r = await callOnce(provider, p.system, userText, images, Math.min(cap, timeoutMs, left()));
         } catch {
           continue; // primera llamada: cupo, red o timeout -> siguiente proveedor
         }
