@@ -28,6 +28,7 @@
   },
   "exclude": [
     "dist",
-    "**/backups/**"
+    "**/backups/**",
+    "tools"
   ]
 }

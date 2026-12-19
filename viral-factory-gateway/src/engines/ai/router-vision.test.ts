@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AiRouterEngine } from './router.js';
+
+const FAKE_KEY = `gsk_${'a1B2'.repeat(12)}`;
+const router = (defaultModels: Record<string, string>) => new AiRouterEngine({ defaultModels } as any, {} as any) as any;
+
+test('visión: Groq usa un modelo vigente que ve imágenes y nunca los de solo texto ni el retirado', () => {
+  const m: string[] = router({ groq: 'llama-3.3-70b-versatile' }).getModelCandidates('groq', { prompt: 'x' }, true);
+  assert.equal(m[0], 'qwen/qwen3.8-27b');
+  assert.ok(!m.some((x) => /llama-4-scout|llama-3\.[13]/.test(x)), m.join());
+});
+
+test('visión: OpenRouter prueba modelos gratuitos con imagen', () => {
+  const m: string[] = router({}).getModelCandidates('openrouter', { prompt: 'x' }, true);
+  assert.ok(m.length >= 2 && m.every((x) => x.endsWith(':free')), m.join());
+});
+
+test('visión: un modelo pedido expresamente va primero', () => {
+  const m: string[] = router({}).getModelCandidates('groq', { prompt: 'x', preferredProvider: 'groq', model: 'otro/vl' }, true);
+  assert.equal(m[0], 'otro/vl');
+});
+
+test('una clave pegada en *_DEFAULT_MODEL no se usa como nombre de modelo', () => {
+  for (const bad of [FAKE_KEY, `sk-or-v1-${'0f'.repeat(32)}`, `grok_${'0f'.repeat(16)}_${'ab'.repeat(32)}`]) {
+    const m: string[] = router({ groq: bad }).getModelCandidates('groq', { prompt: 'x' }, false);
+    assert.ok(!m.includes(bad));
+    assert.equal(m[0], 'llama-3.3-70b-versatile');
+  }
+  assert.equal(router({ groq: 'openai/gpt-oss-120b' }).getModelCandidates('groq', { prompt: 'x' }, false)[0], 'openai/gpt-oss-120b');
+});
