@@ -106,7 +106,7 @@ test('/produce con planId y mismo texto NO vuelve a llamar al Director; con text
   assert.equal(r.json.ok, true);
   assert.equal(calls.director, 1, 'reutiliza el plan');
   assert.equal(calls.producer, 1);
-  assert.equal((sent[0].sceneMedia as Array<{ kind: string }>)[0].kind, 'stock');
+  assert.equal((sent[0].sceneMedia as Array<{ kind: string }>)[0].kind, 'ai', 'el gancho va con el motor principal');
   assert.equal((sent[0].sceneStyle as Array<{ transition: string }>)[0].transition, 'zoom');
   const other = TEXT + ' Y esto es nuevo.';
   await post('/v1/director/produce', { ...INPUT, text: other, planId });
@@ -153,7 +153,7 @@ test('sceneOverrides en la escena 1 se conserva aunque el Director proponga otra
   await post('/v1/director/produce', { ...INPUT, sceneOverrides: overrides });
   const media = sent[0].sceneMedia as Array<{ kind: string }>;
   assert.equal(media[1].kind, 'text');
-  assert.equal(media[0].kind, 'ai_image');
+  assert.equal(media[0].kind, 'ai', 'lo que no toca la persona va con el motor principal');
   await app.close();
 });
 

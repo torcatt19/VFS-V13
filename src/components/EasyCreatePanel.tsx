@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clapperboard, Download, RefreshCw, RotateCcw, Settings2, Sparkles, X } from 'lucide-react';
 import { GatewayVideo } from './resources/GatewayVideo.tsx';
 import { MyVideosPanel } from './resources/MyVideosPanel.tsx';
 import { checkGatewayHealth, gwFetch, loadGatewayConfig, type GatewayConfig } from '../studio/gatewayClient.ts';
+import { TeamReport, useJobInspection } from './TeamReport.tsx';
+import { shouldAutoFix } from '../studio/teamReport.ts';
+import { radarFormulasEnabled } from '../studio/radarV9Client.ts';
 import {
+  directorBrief,
   directorProduce,
+  getProduceLocalCapabilities,
   instructionsHint,
   directorScript,
   getDirectorHealth,
@@ -18,11 +23,18 @@ import {
   type DirectorPresets,
   type DirectorRequest,
   type DirectorRun,
+  type PlanScene,
+  type ProduceLocalCapabilities,
   type SingleJobView,
 } from '../studio/enginesClient.ts';
 import { AGENT_LABELS, BRAND_KEY, EMPTY_BRAND, STATUS_LABEL, brandToRequestFields, bumpVariant, canCreateEasy, easyHeadline, joinSceneTexts, nextStep, parseBrand, variantsFor, type BrandProfile } from '../studio/easyCreateView.ts';
-import { describeSceneReport } from '../studio/createVideoView.ts';
+import { SCRIPT_MOODS, SCRIPT_SUBTITLE_STYLES, buildSceneOverrides, describeSceneReport, resizeEdits, socialFinishFor, type SceneEdit } from '../studio/createVideoView.ts';
+import { PREFS_CHANGED_EVENT, hasSavedPref, loadSharedCreatePrefs, patchSharedCreatePrefs, type SharedCreatePrefs } from '../studio/sharedCreatePrefs.ts';
+import { ScenePlanEditor } from './ScenePlanEditor.tsx';
+import { chip } from '../ui/styles.ts';
 import { button, optionCard } from '../ui/styles.ts';
+import { CharacterPicker } from './CharacterPicker.tsx';
+import { readCharacterSelection, toRequestCharacter } from '../studio/characterSelection.ts';
 const card = optionCard;
 const btn = button('secondary');
 
@@ -59,6 +71,19 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
   const [scriptNote, setScriptNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [health, setHealth] = useState<DirectorHealth | null>(null);
   const [healthBusy, setHealthBusy] = useState(false);
+  // Preferencias compartidas con el Modo IA (mismo almacenamiento): lo que cambias aquí se ve allí y al revés.
+  const [prefs, setPrefs] = useState<SharedCreatePrefs>(() => loadSharedCreatePrefs());
+  const updatePrefs = (patch: Partial<SharedCreatePrefs>) => {
+    setPrefs(patchSharedCreatePrefs(patch));
+  };
+  // Plan de escenas visible (opcional): lo que la persona toca viaja como sceneOverrides; el resto lo decide el Director.
+  const [plan, setPlan] = useState<{ text: string; scenes: PlanScene[] } | null>(null);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planEdits, setPlanEdits] = useState<SceneEdit[]>([]);
+  const [planTouched, setPlanTouched] = useState<boolean[]>([]);
+  const [planVariants, setPlanVariants] = useState<number[]>([]);
+  const [caps, setCaps] = useState<ProduceLocalCapabilities | null>(null);
   const [editTexts, setEditTexts] = useState<string[]>([]);
   const [variants, setVariants] = useState<number[]>([]);
   const [retouchVoice, setRetouchVoice] = useState<'auto' | 'femenina' | 'masculina'>('auto');
@@ -73,6 +98,13 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelled = useRef(false);
+  // Informe del equipo: el Inspector mira el vídeo terminado una vez; «Corregir» hace un único reintento dirigido por vídeo.
+  const MAX_TARGETED = 1;
+  const [targetedDone, setTargetedDone] = useState(0);
+  const [fixBusy, setFixBusy] = useState(false);
+  const [fixNote, setFixNote] = useState<string | null>(null);
+  const fixingRef = useRef(false);
+  const autoFiredFor = useRef<string | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -103,6 +135,17 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const onChange = (e: Event) => { const d = (e as CustomEvent<SharedCreatePrefs>).detail; if (d) setPrefs(d); };
+    window.addEventListener(PREFS_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(PREFS_CHANGED_EVENT, onChange);
+  }, []);
+  useEffect(() => {
+    if (!online) return;
+    void getProduceLocalCapabilities(cfgRef.current).then((c) => { if (mounted.current) setCaps(c); }).catch(() => { if (mounted.current) setCaps(null); });
+  }, [online]);
+  // Si cambia el texto, las escenas cambian: el plan visto y sus ajustes ya no valen.
+  useEffect(() => { setPlan(null); setPlanError(null); setPlanEdits([]); setPlanTouched([]); setPlanVariants([]); }, [text]);
 
   const loadHealth = useCallback(async () => {
     setHealthBusy(true);
@@ -128,7 +171,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     if (!purpose || writing) return;
     setWriting(true); setScriptNote(null);
     try {
-      const r = await directorScript(cfgRef.current, idea.trim(), purpose, ideaSec);
+      const r = await directorScript(cfgRef.current, idea.trim(), purpose, ideaSec, { useRadarFormulas: radarFormulasEnabled() });
       if (!mounted.current) return;
       setText(r.text); setInputMode('text');
       setScriptNote({ ok: r.source === 'ia', text: r.note });
@@ -189,6 +232,35 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     }, 2500);
   }
 
+  const textRef = useRef(text);
+  textRef.current = text;
+
+  /** «Ver plan de escenas»: opcional. Si falla, se muestra el motivo y se puede crear igualmente. */
+  async function loadPlan() {
+    if (!purpose || !check.ok || planBusy) return;
+    const planText = text.trim();
+    setPlanBusy(true); setPlanError(null);
+    try {
+      const r = await directorBrief(cfgRef.current, { text: planText, purpose, platform });
+      if (!mounted.current || textRef.current.trim() !== planText) return;
+      const texts = r.sceneTexts ?? [];
+      if (texts.length === 0) throw new Error('El Gateway no devolvió las escenas. Puedes crear el vídeo igualmente: el Director las decide.');
+      const each = r.totalDurationSec / texts.length;
+      const scenes: PlanScene[] = texts.map((t, i) => ({ index: i, text: t, durationSec: r.sceneDurations?.[i] ?? each }));
+      setPlan({ text: planText, scenes });
+      setPlanEdits(resizeEdits([], scenes.length));
+      setPlanTouched(scenes.map(() => false));
+      setPlanVariants([]);
+    } catch (e) {
+      if (mounted.current) { setPlan(null); setPlanError(e instanceof Error ? e.message : 'No se pudo preparar el plan.'); }
+    } finally { if (mounted.current) setPlanBusy(false); }
+  }
+
+  function onPlanEdits(next: SceneEdit[]) {
+    setPlanTouched((t) => next.map((e, i) => Boolean(t[i]) || JSON.stringify(e) !== JSON.stringify(planEdits[i])));
+    setPlanEdits(next);
+  }
+
   async function create(over?: { text: string; variants?: number[]; voice?: 'auto' | 'femenina' | 'masculina'; purpose?: string; platform?: 'vertical' | 'horizontal'; freeOnly?: boolean }) {
     const useText = (over?.text ?? text).trim();
     const usePurpose = over?.purpose ?? purpose;
@@ -196,9 +268,33 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     if (!usePurpose || !canCreateEasy(useText, usePurpose, online).ok) return;
     cancelled.current = false;
     setPhase('running'); setMessage(null); setJob(null); keptRef.current = null;
+    setTargetedDone(0); setFixNote(null); autoFiredFor.current = null;
     try {
       const fields = brandToRequestFields(brand);
-      const req: DirectorRequest = { text: useText, purpose: usePurpose, platform: usePlatform, ...fields, ...(over?.voice && over.voice !== 'auto' ? { voice: over.voice } : {}), ...(over?.variants ? { variants: over.variants } : {}), ...(!over?.freeOnly && allowPaid && videoBudget > 0 ? { videoBudgetUsd: videoBudget } : {}), ...(visualStyle === 'stickman' && stickmanReady ? { visualStyle: 'stickman' as const } : {}) };
+            const aiSyncedPrefs = loadSyncedAiModePrefs();
+      const livePlan = !over && plan && plan.text === useText ? plan : null;
+      const sceneOverrides = livePlan ? buildSceneOverrides(planEdits, planTouched) : undefined;
+      const planVariantsUsed = livePlan && planVariants.length === livePlan.scenes.length && planVariants.some((v) => v > 0) ? planVariants : undefined;
+      const req: DirectorRequest = {
+        text: useText,
+        purpose: usePurpose,
+        platform: usePlatform,
+        ...fields,
+        ...(aiSyncedPrefs.handle.trim() ? { handle: aiSyncedPrefs.handle.trim() } : {}),
+        ...(aiSyncedPrefs.cta.trim() ? { cta: aiSyncedPrefs.cta.trim() } : {}),
+        useAgents: aiSyncedPrefs.useAgents,
+        // «Acabado profesional para redes»: solo con la preferencia activada y formato vertical (9:16).
+        ...(socialFinishFor(loadSharedCreatePrefs().socialFinish, usePlatform === 'vertical' ? '9:16' : '16:9') ? { finishPreset: 'social_pro' as const } : {}),
+        ...(sceneOverrides ? { sceneOverrides } : {}),
+        ...(planVariantsUsed ? { variants: planVariantsUsed } : {}),
+        character: toRequestCharacter(readCharacterSelection()),
+        ...({
+          visualMood: aiSyncedPrefs.mood,
+          subtitleStyle: aiSyncedPrefs.subStyle,
+          // Música y voz solo viajan si la persona las guardó a propósito: si no, el Director decide como siempre.
+          ...(hasSavedPref('withMusic') ? { withMusic: aiSyncedPrefs.withMusic } : {}),
+          ...(hasSavedPref('withVoice') ? { withVoice: aiSyncedPrefs.withVoice } : {}),
+        } as Record<string, unknown>), ...(over?.voice && over.voice !== 'auto' ? { voice: over.voice } : {}), ...(over?.variants ? { variants: over.variants } : {}), ...(!over?.freeOnly && allowPaid && videoBudget > 0 ? { videoBudgetUsd: videoBudget } : {}), ...(visualStyle === 'stickman' && stickmanReady ? { visualStyle: 'stickman' as const } : {}) };
       reqRef.current = req;
       const r = await directorProduce(cfgRef.current, req);
       if (!mounted.current) return;
@@ -244,7 +340,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     setScriptNote({ ok: true, text: 'Idea seleccionada. Preparando el guion...' });
 
     try {
-      const result = await directorScript(cfgRef.current, selectedIdea, 'viral', 35);
+      const result = await directorScript(cfgRef.current, selectedIdea, 'viral', 35, { useRadarFormulas: radarFormulasEnabled() });
       if (!mounted.current) return;
 
       setText(result.text);
@@ -282,6 +378,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     cancelled.current = true;
     if (timer.current) clearTimeout(timer.current);
     setPhase('form'); setJob(null); setRun(null); setAgents([]); setMessage(null); keptRef.current = null;
+    setTargetedDone(0); setFixNote(null); autoFiredFor.current = null;
   }
 
   async function download() {
@@ -298,6 +395,36 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
 
   const outputUrl = resolveOutputUrl(cfgRef.current, job?.outputUrl);
   const busy = phase === 'running';
+  const inspected = useJobInspection(() => cfgRef.current, phase === 'done' && job?.status === 'completed' ? job.id : null);
+
+  /** Reintento dirigido con lo que halló el Inspector. Un 409 «ya se corrigió» se muestra como aviso, no como error. */
+  async function fixWithInspector() {
+    if (fixingRef.current || !job || !run || phase !== 'done') return;
+    if (targetedDone >= MAX_TARGETED) { setFixNote('Este vídeo ya se corrigió una vez; no lo repito para no gastar créditos. Si no te convence, créalo de nuevo.'); return; }
+    fixingRef.current = true; setFixBusy(true); setFixNote(null);
+    try {
+      const next = await directorRetry(cfgRef.current, job.id, reqRef.current ?? undefined, run.attempt);
+      if (!mounted.current) return;
+      keptRef.current = { job, attempt: run.attempt };
+      if (next.targeted) setTargetedDone((n) => n + 1);
+      cancelled.current = false;
+      setRun(next); setAgents(next.agents);
+      setJob(null); setPhase('running'); setMessage(null);
+      follow(next);
+    } catch (e) {
+      if (!mounted.current) return;
+      const msg = e instanceof Error ? e.message : 'No se pudo corregir el vídeo.';
+      if (/ya se corrigi/i.test(msg)) setTargetedDone(MAX_TARGETED);
+      setFixNote(msg);
+    } finally { fixingRef.current = false; if (mounted.current) setFixBusy(false); }
+  }
+  const fixRef = useRef(fixWithInspector);
+  fixRef.current = fixWithInspector;
+  useEffect(() => {
+    if (inspected.status !== 'ready' || !inspected.jobId || autoFiredFor.current === inspected.jobId) return;
+    autoFiredFor.current = inspected.jobId;
+    if (shouldAutoFix(inspected.inspection, prefs.autoFix, targetedDone, MAX_TARGETED)) void fixRef.current();
+  }, [inspected.status, inspected.jobId, inspected.inspection, prefs.autoFix, targetedDone]);
   const current = presets?.purposes.find((p) => p.id === purpose);
 
   return (
@@ -312,7 +439,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
       </header>}
 
       <main className="flex-1 min-h-0 overflow-y-auto">
-        <div className="max-w-2xl mx-auto p-4 space-y-6">
+        <div className="max-w-2xl mx-auto p-4 sm:p-6 space-y-5">
           {!online && (
             <div role="alert" className="rounded-xl border border-vf-warn/40 bg-vf-warn/10 p-3 text-sm space-y-2">
               <p>{loadError ? `El Gateway no responde: ${loadError}` : 'Conectando con el Gateway…'}</p>
@@ -377,6 +504,26 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                 )}
               </section>
 
+              {inputMode === 'text' && (
+                <section className="space-y-2" aria-label="Plan de escenas">
+                  <button type="button" className={btn} disabled={!check.ok || planBusy || !online} onClick={() => void loadPlan()}>
+                    {planBusy ? 'Preparando el plan…' : plan ? 'Actualizar plan de escenas' : 'Ver plan de escenas'}
+                  </button>
+                  <p className="text-xs text-vf-muted">Opcional: mira cómo se divide tu texto y cambia lo que quieras de una escena. Las que no toques las decide el Director.</p>
+                  {planError && <p role="alert" className="text-xs text-vf-warn">{planError} Puedes crear el vídeo igualmente.</p>}
+                  {plan && (
+                    <details className="rounded-xl border border-white/10 p-3 text-sm" aria-label="Ajustar escenas">
+                      <summary className="cursor-pointer min-h-8 font-medium">Ajustar escenas <span className="text-xs text-vf-muted">· {plan.scenes.length} escenas{planTouched.some(Boolean) ? ` · ${planTouched.filter(Boolean).length} ajustadas por ti` : ''}</span></summary>
+                      <div className="mt-3 space-y-2">
+                        <ScenePlanEditor scenes={plan.scenes} edits={planEdits} onEdits={onPlanEdits} script={plan.text} aspect={platform === 'vertical' ? '9:16' : '16:9'} mood={prefs.mood} disabled={busy}
+                          aiAvailable={Boolean(caps?.aiVideo?.available)} aiImageAvailable={Boolean(caps?.aiImage?.available)} stickmanAvailable={Boolean(caps?.stickman?.available)} getConfig={() => cfgRef.current}
+                          variants={planVariants} onBumpVariant={(i) => setPlanVariants((v) => bumpVariant(v, i, plan.scenes.length))} showGenerative={false} />
+                      </div>
+                    </details>
+                  )}
+                </section>
+              )}
+
               <section className="space-y-2" aria-label="Para qué es">
                 <h2 className="text-lg font-semibold">2 · ¿Para qué es?</h2>
                 <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Finalidad del vídeo">
@@ -415,6 +562,49 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                 </div>
               </section>
 
+              <details className="rounded-xl border border-white/10 p-3 text-sm" aria-label="Ajustes del vídeo">
+                <summary className="cursor-pointer min-h-8 font-medium">Ajustes del vídeo <span className="text-xs text-vf-muted">(los mismos que en el Modo IA)</span></summary>
+                <div className="mt-3 space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-sm text-vf-subtle" id="vf-easy-sub-lbl">Subtítulos</p>
+                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="vf-easy-sub-lbl">
+                      {SCRIPT_SUBTITLE_STYLES.map((o) => <button key={o.id} type="button" aria-pressed={prefs.subStyle === o.id} className={chip(prefs.subStyle === o.id)} onClick={() => updatePrefs({ subStyle: o.id })}>{o.label}</button>)}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm text-vf-subtle" id="vf-easy-mood-lbl">Ambiente visual</p>
+                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="vf-easy-mood-lbl">
+                      {SCRIPT_MOODS.map((o) => <button key={o.id} type="button" aria-pressed={prefs.mood === o.id} className={chip(prefs.mood === o.id)} onClick={() => updatePrefs({ mood: o.id })}>{o.label}</button>)}
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-3 min-h-11 text-sm cursor-pointer">
+                    <input type="checkbox" checked={prefs.withMusic} onChange={(e) => updatePrefs({ withMusic: e.target.checked })} className="w-5 h-5 accent-vf-accent" />
+                    Música de fondo (sintética, sin derechos)
+                  </label>
+                  <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
+                    <input type="checkbox" checked={prefs.withVoice} onChange={(e) => updatePrefs({ withVoice: e.target.checked })} className="w-5 h-5 mt-0.5 accent-vf-accent" />
+                    <span>Narración con voz<span className="block text-xs text-vf-muted">Si la voz no está disponible, el vídeo sale igualmente sin voz.</span></span>
+                  </label>
+                  <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
+                    <input type="checkbox" checked={prefs.socialFinish} onChange={(e) => updatePrefs({ socialFinish: e.target.checked })} className="w-5 h-5 mt-0.5 accent-vf-accent" />
+                    <span>Acabado profesional para redes<span className="block text-xs text-vf-muted">Cortes más rápidos, subtítulos en la zona segura, audio a −14 LUFS y planos que llenan la pantalla. Solo en vertical 9:16.</span></span>
+                  </label>
+                  <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
+                    <input type="checkbox" checked={prefs.useAgents} onChange={(e) => updatePrefs({ useAgents: e.target.checked })} className="w-5 h-5 mt-0.5 accent-vf-accent" />
+                    <span>Mejorar con agentes IA<span className="block text-xs text-vf-muted">Apagado: el Director usa solo las reglas de siempre.</span></span>
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-xs text-vf-muted">Llamada a la acción final
+                      <input value={prefs.cta} maxLength={80} onChange={(e) => updatePrefs({ cta: e.target.value })} placeholder={current?.cta ?? 'Sígueme para más'} className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text focus:outline-none focus:border-vf-accent" />
+                    </label>
+                    <label className="text-xs text-vf-muted">Tu @usuario (marca de agua)
+                      <input value={prefs.handle} maxLength={40} onChange={(e) => updatePrefs({ handle: e.target.value.replace(/\s/g, '') })} placeholder="@tuusuario" className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text focus:outline-none focus:border-vf-accent" />
+                    </label>
+                  </div>
+                </div>
+              </details>
+
+              <section className="space-y-2" aria-label="Personaje"><CharacterPicker cfg={cfgRef.current} disabled={busy} /></section>
               {allowPaid && (
                 <label className="block rounded-xl border border-vf-warn/40 bg-vf-warn/10 p-3 text-sm space-y-1">
                   <span className="font-medium">Presupuesto para vídeo IA de pago (USD, total del vídeo)</span>
@@ -423,19 +613,8 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                 </label>
               )}
               <details className="rounded-xl border border-white/10 p-3 text-sm" aria-label="Mi marca">
-                <summary className="cursor-pointer min-h-8 font-medium">Mi marca <span className="text-xs text-vf-muted">(se guarda en este navegador y se aplica a todos tus vídeos)</span></summary>
+                <summary className="cursor-pointer min-h-8 font-medium">Mi marca <span className="text-xs text-vf-muted">(se guarda en este navegador y se aplica a todos tus vídeos; @usuario, llamada a la acción y subtítulos están en «Ajustes del vídeo»)</span></summary>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs text-vf-muted">Tu @usuario
-                    <input value={brand.handle} maxLength={40} onChange={(e) => updateBrand({ handle: e.target.value.replace(/\s/g, '') })} placeholder="@tuusuario" className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text focus:outline-none focus:border-vf-accent" />
-                  </label>
-                  <label className="text-xs text-vf-muted">Llamada a la acción final
-                    <input value={brand.cta} maxLength={80} onChange={(e) => updateBrand({ cta: e.target.value })} placeholder={current?.cta ?? 'Sígueme para más'} className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text focus:outline-none focus:border-vf-accent" />
-                  </label>
-                  <label className="text-xs text-vf-muted">Estilo de subtítulos
-                    <select value={brand.subtitleStyle} onChange={(e) => updateBrand({ subtitleStyle: e.target.value as BrandProfile['subtitleStyle'] })} className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text">
-                      <option value="auto">Automático según para qué es</option><option value="hormozi">Grandes y dinámicos</option><option value="minimalist">Limpios y discretos</option><option value="gaming">Llamativos</option><option value="cinema">Elegantes tipo cine</option>
-                    </select>
-                  </label>
                   <label className="text-xs text-vf-muted">Voz
                     <select value={brand.voice} onChange={(e) => updateBrand({ voice: e.target.value as BrandProfile['voice'] })} className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text">
                       <option value="auto">Automática</option><option value="femenina">Femenina</option><option value="masculina">Masculina</option>
@@ -478,6 +657,9 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                 <button type="button" className={`${btn} border-vf-accent text-vf-accent`} onClick={() => void download()}><Download className="w-4 h-4 inline mr-1" aria-hidden />Descargar</button>
                 <button type="button" className={btn} onClick={reset}><RotateCcw className="w-4 h-4 inline mr-1" aria-hidden />Crear otro</button>
               </div>
+              <TeamReport
+                job={{ agents, agentsRun: run?.agentsRun, character: job?.result?.character, inspection: inspected.inspection, inspectionStatus: inspected.status }}
+                onFix={() => void fixWithInspector()} autoFix={prefs.autoFix} onAutoFixChange={(v) => updatePrefs({ autoFix: v })} fixBusy={fixBusy} fixNote={fixNote} />
               {job?.result?.sceneSources && job.result.sceneSources.length > 0 && (
                 <details className="rounded-lg border border-white/10 p-3 text-xs text-vf-subtle">
                   <summary className="cursor-pointer min-h-8 text-sm">De dónde salió cada escena</summary>
@@ -550,3 +732,15 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     </div>
   );
 }
+
+// --- VFS AI Mode Alignment Bridge (EasyCreatePanel <-> Modo IA) ---
+import { loadSyncedAiModePrefs, saveSyncedAiCharacterMode, type VfsSyncedAiPrefs } from '../studio/vfsAiPanelSync';
+
+export function readEasyPanelAiAlignedPrefs(): VfsSyncedAiPrefs {
+  return loadSyncedAiModePrefs();
+}
+
+export function updateEasyPanelCharacterMode(mode: 'auto' | 'pause_side' | 'walk_across' | 'none') {
+  return saveSyncedAiCharacterMode(mode);
+}
+

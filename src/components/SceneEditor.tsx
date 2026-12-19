@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Layers, PersonStanding, Search, Sparkles, Type, Zap } from 'lucide-react';
 import { uploadLocalMediaM3, type GatewayConfig } from '../studio/gatewayClient.ts';
 import type { PlanScene } from '../studio/enginesClient.ts';
@@ -145,4 +145,18 @@ export function SceneEditor({ scenes, edits, onChange, disabled, aiAvailable, ai
       </ol>
     </div>
   );
+}
+
+// --- VFS Character Selection Bridge ---
+import { getActiveCharacterSelection, type VfsActiveCharacterSelection } from '../studio/characterOverlayBridge';
+
+export function readVfsCharacterOverlaySelection(): VfsActiveCharacterSelection {
+  return getActiveCharacterSelection();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vfs:character-changed', (ev: Event) => {
+    const detail = (ev as CustomEvent).detail;
+    (window as unknown as { __VFS_LAST_CHARACTER_SELECTION__?: unknown }).__VFS_LAST_CHARACTER_SELECTION__ = detail;
+  });
 }

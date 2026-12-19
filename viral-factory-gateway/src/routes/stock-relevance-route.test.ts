@@ -119,8 +119,9 @@ test('social_pro: si la IA de vídeo no puede con la escena, sigue por el vídeo
     assert.equal(rp.requested, 'ai');
     assert.match(rp.credit, /AutorCafe/);
     assert.ok(rp.fallbackReason, 'explica por qué no se usó la IA');
-    // Sin el acabado profesional, el comportamiento de siempre: tarjeta con el motivo.
-    assert.equal((await run(app, {}, media)).result.sceneSources[0].used, 'text');
+    // Sin el acabado: la toma del Director (trae búsqueda) también sigue por archivo; una pedida a mano sin búsqueda, tarjeta con el motivo.
+    assert.equal((await run(app, {}, media)).result.sceneSources[0].used, 'stock_photo');
+    assert.equal((await run(app, {}, [{ kind: 'ai', prompt: 'una cafetería llena' }])).result.sceneSources[0].used, 'text');
   } finally { await cleanup(app, dir); }
 });
 
@@ -259,6 +260,7 @@ test('social_pro + visión: la segunda búsqueda se puntúa con sus palabras y n
 
 test('social_pro: el motor IA gratuito solo se prueba en escenas clave, un motor que falla no se repite y los créditos vuelven', { skip: SKIP, timeout: 300_000 }, async () => {
   setAgentLlmForTests(noLlm);
+  process.env.VF_AI_VIDEO_SCENES = '3'; // menos tomas que escenas: hay que elegir las clave
   let posts = 0;
   const srv = http.createServer((req, res) => { req.resume(); res.setHeader('content-type', 'application/json'); if (req.method === 'POST') { posts++; res.end('{"id":"trabajo1","status":"queued"}'); } else res.end('{"status":"failed","error":"simulado"}'); });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
@@ -276,5 +278,5 @@ test('social_pro: el motor IA gratuito solo se prueba en escenas clave, un motor
     assert.equal(posts, 1, 'el motor roto se prueba una sola vez en todo el vídeo');
     const per = loadGatewayConfig({ NODE_ENV: 'test' }).engines.render.creditCostGenerate;
     assert.equal((await credits()) - before, per, 'solo se cobra el vídeo: el intento IA fallido se devolvió');
-  } finally { srv.close(); await cleanup(app, dir); }
+  } finally { delete process.env.VF_AI_VIDEO_SCENES; srv.close(); await cleanup(app, dir); }
 });

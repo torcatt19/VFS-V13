@@ -59,7 +59,9 @@ test('chooseFraming con social_pro', () => {
 });
 
 test('args: native/cover sin difuminado; cover_pan recorta con x(t); blur solo ultimo recurso', () => {
-  const g = graphOf(buildLocalFfmpegArgs({ ...mixedFramingParams(), finishPreset: P }));
+  // Escenas de 2 s: por debajo del máximo de plano, así cada entrada es una escena y no se parte.
+  const mixed = () => { const m = mixedFramingParams(); return { ...m, inputFiles: m.inputFiles.map((f) => ({ ...f, durationSec: 2 })) }; };
+  const g = graphOf(buildLocalFfmpegArgs({ ...mixed(), finishPreset: P }));
   // escena 0: video 1920x1080 -> cover_pan con crop x dependiente de t
   const s0 = g.split(';').find((f) => f.startsWith('[0:v]'))!;
   assert.match(s0, /scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='\(in_w-out_w\)\*\(0\.35\+0\.3\*t\/\d+\.\d+\)':y=0/);
@@ -78,8 +80,8 @@ test('args: native/cover sin difuminado; cover_pan recorta con x(t); blur solo u
   assert.equal((g.match(/boxblur/g) || []).length, 1);
   // escena par: deriva a la derecha; impar: a la izquierda
   const par = buildLocalFfmpegArgs({
-    ...mixedFramingParams(),
-    inputFiles: [mixedFramingParams().inputFiles[0], { ...mixedFramingParams().inputFiles[0], filePath: 'z.mp4' }],
+    ...mixed(),
+    inputFiles: [mixed().inputFiles[0], { ...mixed().inputFiles[0], filePath: 'z.mp4' }],
     finishPreset: P,
   });
   const gp = graphOf(par);

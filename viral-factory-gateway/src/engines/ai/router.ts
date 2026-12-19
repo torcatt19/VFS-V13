@@ -16,6 +16,8 @@ export interface AiCompleteRequest {
   temperature?: number;
   maxTokens?: number;
   preferredProvider?: AiProviderId;
+  /** Solo el proveedor preferido: si falla, error (quien llama ya decide el siguiente). */
+  strictProvider?: boolean;
   model?: string;
   tier?: 'free' | 'balanced' | 'pro';
 }
@@ -46,6 +48,8 @@ export interface AiTranscribeResult {
   text: string;
   hook: string;
   segments: TranscriptSegment[];
+  /** Solo con wordTimestamps. */
+  words?: Array<{ w: string; start: number; end: number }>;
 }
 
 interface ProviderMeta {
@@ -208,11 +212,11 @@ class HttpProviderError extends Error {
 }
 
 const PROVIDER_FALLBACK_MODELS: Record<AiProviderId, string[]> = {
-  gemini: ['gemini-2.5-flash', 'gemini-2.0-flash'],
-  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'],
+  groq: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
   cerebras: ['llama-3.3-70b', 'llama3.1-8b'],
   sambanova: ['Meta-Llama-3.3-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct', 'DeepSeek-V3-0324'],
-  nvidia: ['meta/llama-3.3-70b-instruct', 'meta/llama-3.1-70b-instruct', 'qwen/qwen2.5-72b-instruct', 'meta/llama-3.1-8b-instruct'],
+  nvidia: ['meta/llama-3.1-70b-instruct', 'qwen/qwen2.5-72b-instruct', 'meta/llama-3.1-8b-instruct'],
   huggingface: ['Qwen/Qwen2.5-72B-Instruct', 'meta-llama/Llama-3.1-8B-Instruct', 'Qwen/Qwen2.5-Coder-32B-Instruct'],
   openrouter: ['openrouter/free', 'google/gemma-3-27b-it:free', 'mistralai/mistral-small-3.1-24b-instruct:free', 'meta-llama/llama-3.2-3b-instruct:free'],
   mistral: ['pixtral-12b-2409', 'mistral-small-latest'],
@@ -222,7 +226,23 @@ const PROVIDER_FALLBACK_MODELS: Record<AiProviderId, string[]> = {
   grok: ['grok-2-vision-latest', 'grok-2-latest'],
 };
 
+/** Modelos gratuitos que ven imágenes, comprobados el 2026-12-18 (Groq retiró llama-4-scout). */
+const VISION_MODELS: Partial<Record<AiProviderId, string[]>> = {
+  gemini: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'],
+  groq: ['qwen/qwen3.8-27b'],
+  openrouter: ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
+};
+
+/** Una clave pegada por error en *_DEFAULT_MODEL no es un modelo: no se envía ni se registra. */
+const looksLikeApiKey = (value: string): boolean =>
+  /^(sk-|csk-|gsk_|grok_|xai-|nvapi-|hf_|AIza)[\w-]{20,}$/.test(value) || (/^[A-Za-z0-9_-]{32,}$/.test(value) && /\d/.test(value) && !/^(gpt|claude|gemini|llama|meta|mistral|qwen|deepseek|grok-)/i.test(value));
+
 const RETIRED_MODEL_SLUGS = new Set([
+  // Retirados por Google y Groq (comprobado el 2026-12-18).
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
   'meta-llama/llama-3.3-70b-instruct:free',
   'qwen/qwen-2.5-72b-instruct:free',
 ]);
@@ -271,7 +291,7 @@ export class AiRouterEngine {
       const meta = PROVIDER_META[provider];
       return {
         provider,
-        model: this.config.defaultModels[provider],
+        model: looksLikeApiKey(String(this.config.defaultModels[provider] ?? '').trim()) ? '' : this.config.defaultModels[provider],
         configured: this.keyPool.hasKeys(provider),
         available: this.keyPool.canAttempt(provider),
         paid: meta.paid,
@@ -291,6 +311,7 @@ export class AiRouterEngine {
     }
 
     if (req.preferredProvider && PROVIDER_META[req.preferredProvider] && this.keyPool.hasKeys(req.preferredProvider)) {
+      if (req.strictProvider) return [req.preferredProvider];
       return [req.preferredProvider, ...ordered.filter((p) => p !== req.preferredProvider)];
     }
 
@@ -312,12 +333,13 @@ export class AiRouterEngine {
 
   private getModelCandidates(provider: AiProviderId, req: AiCompleteRequest, hasImages: boolean): string[] {
     const requested = req.preferredProvider === provider && req.model ? req.model.trim() : '';
-    const configured = this.config.defaultModels[provider];
+    const configuredRaw = this.config.defaultModels[provider];
+    const configured = configuredRaw && !looksLikeApiKey(configuredRaw.trim()) ? configuredRaw : '';
     const fallbacks = PROVIDER_FALLBACK_MODELS[provider] || [];
-    const visionPreferred =
-      hasImages && provider === 'groq' ? ['meta-llama/llama-4-scout-17b-16e-instruct'] : [];
+    // Con imágenes, solo modelos que las ven: los de texto devolverían siempre un error.
+    const visionModels = hasImages ? VISION_MODELS[provider] : undefined;
 
-    const rawList = [requested, ...visionPreferred, configured, ...fallbacks].filter(Boolean);
+    const rawList = (visionModels ? [requested, ...visionModels] : [requested, configured, ...fallbacks]).filter(Boolean);
     const filtered = rawList.filter((m, idx, arr) => {
       if (RETIRED_MODEL_SLUGS.has(m)) return false;
       return arr.indexOf(m) === idx;
@@ -477,6 +499,8 @@ export class AiRouterEngine {
       if (req.responseFormat === 'json' && meta.supportsJsonObject && !disableJsonObjectMode) {
         body.response_format = { type: 'json_object' };
       }
+      // Modelos que razonan: con esfuerzo bajo el cupo se va en la respuesta y no en el razonamiento.
+      if (provider === 'groq' && /gpt-oss/.test(model)) body.reasoning_effort = 'low';
 
       const res = await fetch(meta.endpoint, {
         method: 'POST',
@@ -542,6 +566,8 @@ export class AiRouterEngine {
             } catch (err) {
               const status = err instanceof HttpProviderError ? err.status : 500;
               if ((status === 400 || status === 413) && activeImages.length > 0) {
+                // Quien pide juzgar una imagen no quiere una respuesta inventada sin verla.
+                if (req.strictProvider) throw err;
                 activeImages = [];
                 result = await this.callProviderOnce(provider, acquired.key, model, req, activeImages, false);
               } else if ((status === 400 || status === 422) && meta.supportsJsonObject) {
@@ -620,6 +646,7 @@ export class AiRouterEngine {
     mediaUrl?: string;
     mimeType?: string;
     language?: string;
+    wordTimestamps?: boolean;
   }): Promise<AiTranscribeResult> {
     if (!this.config.engines.ai.enabled) {
       throw new Error('Motor 2 (Cerebro IA) está desactivado.');
@@ -672,6 +699,7 @@ export class AiRouterEngine {
           form.append('response_format', 'verbose_json');
           form.append('temperature', '0');
           if (input.language) form.append('language', input.language);
+          if (input.wordTimestamps) for (const g of ['word', 'segment']) form.append('timestamp_granularities[]', g);
 
           const res = await fetch(candidate.endpoint, {
             method: 'POST',
@@ -685,6 +713,7 @@ export class AiRouterEngine {
             text?: string;
             language?: string;
             segments?: Array<{ start?: number; end?: number; text?: string }>;
+            words?: Array<{ word?: string; start?: number; end?: number }>;
           };
           const segments: TranscriptSegment[] = (data.segments || [])
             .map((s) => ({
@@ -709,10 +738,13 @@ export class AiRouterEngine {
             text: String(data.text || '').trim(),
             hook,
             segments,
+            ...(input.wordTimestamps ? { words: (data.words || []).map((x) => ({ w: String(x.word || ''), start: Number(x.start), end: Number(x.end) })) } : {}),
           };
         } catch (err) {
           const status = err instanceof HttpProviderError ? err.status : 500;
           lastErr = redactSecrets(err instanceof Error ? err.message : String(err));
+          // Los tiempos por palabra son opcionales: su fallo no debe enfriar la clave que usan los agentes.
+          if (input.wordTimestamps) throw new Error(lastErr);
           this.keyPool.recordFailure(candidate.provider, acquired.index, status);
         }
       }

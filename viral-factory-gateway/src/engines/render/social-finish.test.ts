@@ -26,15 +26,17 @@ const base = (durs: number[], extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-test('ritmo: una escena de más de 4.2 s se parte en 2 planos; las demás quedan; el total no cambia', () => {
-  const durs = [3, 5.5, 6, 2.5, 4.2, 4.3];
+test('ritmo: ningún plano pasa de 2.8 s (2.2 s en el arranque); las escenas cortas quedan; el total no cambia', () => {
+  const durs = [2, 5.5, 6, 2.5, 2.8, 4.3];
   const shots = planSocialShots(durs.map((d) => scene(d)));
-  assert.equal(shots.length, 3 + 2 * 3, '3 escenas cortas (3, 2.5, 4.2) + 3 partidas en 2');
-  assert.ok(shots.every((x) => x.durationSec <= 4.2 + 1e-9), 'ningun plano supera 4.2 s');
-  // escenas muy largas: ceil(dur/4.2) planos
+  assert.equal(shots.length, 3 + 2 + 3 + 2, '3 escenas cortas (2, 2.5, 2.8) + 5.5 s en 2, 6 s en 3 y 4.3 s en 2');
+  assert.ok(shots.every((x) => x.durationSec <= 2.8 + 1e-9), 'ningun plano supera 2.8 s');
+  assert.equal(planSocialShots([scene(4.4)]).length, 2, 'arranque: planos de 2.2 s');
+  // escenas muy largas: ceil(dur/máximo) planos, alternando general y acercamiento
   const long = planSocialShots([scene(10), scene(8.5), scene(13)]);
-  assert.equal(long.length, 3 + 3 + 4);
-  assert.ok(long.every((x) => x.durationSec <= 4.2 + 1e-9));
+  assert.equal(long.length, 5 + 4 + 5);
+  assert.deepEqual(long.slice(0, 5).map((x) => !!x.punch), [false, true, false, true, false]);
+  assert.ok(long.every((x) => x.durationSec <= 2.8 + 1e-9));
   assert.ok(Math.abs(long.reduce((a, x) => a + x.durationSec, 0) - 31.5) < 0.01);
   const total = shots.reduce((a, s) => a + s.durationSec, 0);
   assert.ok(Math.abs(total - durs.reduce((a, b) => a + b, 0)) < 0.01);
@@ -49,7 +51,7 @@ test('ritmo: una escena de más de 4.2 s se parte en 2 planos; las demás quedan
 });
 
 test('args social_pro: escenas largas se parten (más entradas y xfades); sin preset no se parten', () => {
-  const durs = [5, 6, 3];
+  const durs = [4, 5, 2.5];
   const sceneInputs = (a: string[]) => a.filter((x, i) => a[i - 1] === '-i' && /^s\d+\.mp4$/.test(x));
   const pro = buildLocalFfmpegArgs({ ...base(durs), finishPreset: P });
   const old = buildLocalFfmpegArgs(base(durs));
@@ -64,8 +66,8 @@ test('args social_pro: escenas largas se parten (más entradas y xfades); sin pr
 
 test('transiciones social_pro: xfade 0.15-0.20 s, solo cut/whip/zoom/fade corto', () => {
   const g = graphOf(buildLocalFfmpegArgs({
-    ...base([3, 3, 3, 3, 3]),
-    inputFiles: ['cut', 'whip', 'zoom', 'fade', undefined].map((tr, i) => scene(3, { filePath: `s${i}.mp4`, ...(tr ? { transition: tr } : {}) })),
+    ...base([2, 2, 2, 2, 2]),
+    inputFiles: ['cut', 'whip', 'zoom', 'fade', undefined].map((tr, i) => scene(2, { filePath: `s${i}.mp4`, ...(tr ? { transition: tr } : {}) })),
     finishPreset: P,
   }));
   const xf = [...g.matchAll(/xfade=transition=(\w+):duration=([\d.]+)/g)];
@@ -159,12 +161,13 @@ test('subtitleBandFor con preset: banda 60-72 % para que el personaje no tape la
   const band = subtitleBandFor(1080, 1920, P);
   const mv = Math.round(1920 * 0.3);
   assert.ok(band.top < 1920 - mv - 90 && band.bottom > 1920 - mv, 'cubre la linea de subtitulos');
-  // el personaje descansa por encima de la banda nueva
+  // el personaje se apoya en el borde inferior, por debajo de la banda, y cabe entero en ese hueco
   const g = graphOf(buildLocalFfmpegArgs({
     ...base([3, 3]), finishPreset: P,
     characterOverlays: [{ assetPath: 'c.png', mode: 'pause_side', side: 'right', startSec: 0.5, endSec: 3, scalePx: 440 }],
   }));
-  assert.match(g, /1152-h-24/);
+  assert.match(g, /H-h\+14/);
+  assert.ok(Number(/scale=-1:(\d+)/.exec(g)?.[1]) <= 1920 - band.bottom);
   assert.match(graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), characterOverlays: [{ assetPath: 'c.png', mode: 'pause_side', side: 'right', startSec: 0.5, endSec: 3, scalePx: 440 }] })), /1344-h-24/);
 });
 
@@ -268,4 +271,55 @@ test('FFmpeg real: el render completo sale a -14 LUFS (±0.7), con vídeo intact
     assert.ok(Math.abs(Number(info.format.duration) - 6) < 0.4, info.format.duration);
     assert.ok(!fs.existsSync(`${out}.tmp`));
   } finally { for (const f of [clip, voice, out]) if (f) fs.rmSync(f, { force: true }); }
+});
+
+test('los planos partidos cambian de encuadre de verdad: vertical, horizontal (recorrido) y foto', () => {
+  for (const extra of [{}, { srcWidth: 1920, srcHeight: 1080 }, { kind: 'image' as const }]) {
+    const g = graphOf(buildLocalFfmpegArgs({ ...base([2, 5]), inputFiles: [scene(2), scene(5, { filePath: 'b.mp4', ...extra })], finishPreset: P }));
+    const [a, b] = [1, 2].map((i) => g.split(';').find((f) => f.startsWith(`[${i}:v]`)) || '');
+    assert.notEqual(a.replace(/^\[\d+:v\]/, '').match(/scale=\d+:\d+/g)?.join(), b.replace(/^\[\d+:v\]/, '').match(/scale=\d+:\d+/g)?.join(), JSON.stringify(extra));
+  }
+});
+
+test('color, palabra clave y personaje: el color va antes del personaje y de los subtítulos, y solo con el acabado', () => {
+  const files = [4, 3].map((durationSec, i) => ({ path: `c${i}.mp4`, durationSec, kind: 'video' as const, srcWidth: 1080, srcHeight: 1920, srcDurationSec: 9 }));
+  const graph = (finishPreset?: 'social_pro') => {
+    const a = buildLocalFfmpegArgs({ inputFiles: files, aspectRatio: '9:16', assFilePath: 'subtitles.ass', outputPath: 'o.mp4', characterOverlays: [{ assetPath: 'p.png', mode: 'pause_side', side: 'left', startSec: 0, endSec: 3, scalePx: 400 }], ...(finishPreset ? { finishPreset } : {}) } as never);
+    return a[a.indexOf('-filter_complex') + 1];
+  };
+  const g = graph('social_pro');
+  assert.equal(g.split('colorbalance=').length, 2, 'una sola corrección');
+  assert.ok(g.indexOf('colorbalance=') < g.indexOf('overlay='), 'antes del personaje');
+  assert.ok(g.indexOf('overlay=') < g.indexOf("ass='"), 'y el personaje antes de los subtítulos');
+  assert.doesNotMatch(graph(), /colorbalance=|\[graded\]/);
+  const old = process.env.VF_COLOR_GRADE;
+  process.env.VF_COLOR_GRADE = 'off';
+  try { assert.doesNotMatch(graph('social_pro'), /\[graded\]/); } finally { if (old === undefined) delete process.env.VF_COLOR_GRADE; else process.env.VF_COLOR_GRADE = old; }
+});
+
+test('subtitulos social_pro: la palabra clave sale en verde y más grande, una por escena; sin preset no', () => {
+  const ass = (preset?: 'social_pro') => buildViralAssSubtitles({ width: 1080, height: 1920, subtitleStyle: 'hormozi', scenes: [{ durationSec: 4, narration: 'Espera noventa minutos y sal a caminar al sol.' }], ...(preset ? { finishPreset: preset } : {}) });
+  const green = ass('social_pro').split('\n').filter((l) => l.includes('&H0055E07A'));
+  assert.equal(green.length, 1);
+  assert.match(green[0], /fscx114.*noventa/i);
+  assert.doesNotMatch(ass(), /&H0055E07A|fscx114/);
+});
+
+test('una toma de vídeo hecha con IA queda entera; las demás escenas siguen con planos cortos', () => {
+  const shots = planSocialShots([{ durationSec: 8, continuous: true }, { durationSec: 6 }]);
+  assert.deepEqual(shots[0], { durationSec: 8, continuous: true });
+  assert.ok(shots.length > 2 && shots.slice(1).every((x) => x.durationSec <= 2.8));
+  const files = [{ filePath: 'ia.mp4', kind: 'video' as const, durationSec: 8, kenBurns: false, caption: '', srcWidth: 1080, srcHeight: 1920, srcDurationSec: 8, continuous: true }];
+  const args = buildLocalFfmpegArgs({ inputFiles: files, aspectRatio: '9:16', outputPath: 'o.mp4', finishPreset: 'social_pro' } as never);
+  assert.equal(args.filter((a) => a === 'ia.mp4').length, 1, 'el clip entra una sola vez');
+  assert.doesNotMatch(args[args.indexOf('-filter_complex') + 1], /xfade/);
+});
+
+test('subtitulos social_pro: nunca hay dos líneas a la vez, aunque la voz dé palabras simultáneas o desordenadas', () => {
+  const voiceWords = [['Entre', 0, 0.3], ['gritos', 0.3, 0.6], ['y', 0.6, 0.62], ['pan', 0.61, 0.9], ['pasó', 0.61, 1.2], ['el', 0.6, 1.25], ['tiempo', 1.3, 1.7], ['y', 1.7, 1.7], ['la', 1.7, 1.75], ['vida', 1.72, 2.2]].map(([w, start, end]) => ({ w: String(w), start: Number(start), end: Number(end) || 0.1 }));
+  const ass = buildViralAssSubtitles({ width: 1080, height: 1920, subtitleStyle: 'hormozi', scenes: [{ durationSec: 3, narration: 'Entre gritos y pan pasó el tiempo y la vida' }], voiceWords, finishPreset: 'social_pro' });
+  const sec = (t: string) => t.split(':').reduce((acc, x) => acc * 60 + Number(x), 0);
+  const rows = ass.split('\n').filter((l) => l.startsWith('Dialogue: 0,')).map((l) => l.split(',')).map((p) => [sec(p[1]), sec(p[2])]);
+  assert.equal(rows.length, voiceWords.length, 'no se pierde ninguna palabra');
+  rows.forEach(([start, end], i) => { assert.ok(end > start); if (i) assert.ok(start >= rows[i - 1][1] - 1e-9, `${i}: ${JSON.stringify(rows.slice(i - 1, i + 1))}`); });
 });

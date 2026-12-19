@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MusicLibrary, buildOpenverseUrl, creditFor, licenseLabel, musicQueryFor, selectCandidates } from './music-library.js';
+import { MusicLibrary, buildOpenverseUrl, creditFor, instrumentalScore, licenseLabel, musicQueriesFor, selectCandidates } from './music-library.js';
 
 const mp3 = Buffer.alloc(40_000, 7);
 
@@ -39,8 +39,8 @@ test('consulta y licencias: solo CC0/CC BY y categoría música', () => {
   assert.equal(licenseLabel('by-sa'), null);
   assert.equal(licenseLabel('by-nc'), null);
   assert.equal(licenseLabel('cc0'), 'CC0 (dominio público)');
-  assert.equal(musicQueryFor('educar'), 'calm ambient piano');
-  assert.equal(musicQueryFor('desconocido'), musicQueryFor('viral'));
+  assert.equal(musicQueriesFor('educar').at(-1), 'piano');
+  assert.deepEqual(musicQueriesFor('desconocido'), musicQueriesFor('viral'));
 });
 
 test('filtro: fuera licencias no comerciales, adultos, duraciones raras y hosts no permitidos', () => {
@@ -85,4 +85,43 @@ test('redirección a un host no permitido se rechaza; sin candidatos → null (e
   const off = new MusicLibrary({ enabled: false, cacheDir: tmp() });
   assert.equal((await off.pick('viral')).pick, null);
   assert.throws(() => good.resolveLocal('musiclib://../../etc/passwd'));
+});
+
+test('acepta los MP3 de Jamendo (mp31/mp32) y descarta la música cantada', () => {
+  assert.equal(selectCandidates([track({ filetype: 'mp32' }), track({ id: 'x', filetype: 'mid' })]).length, 1);
+  assert.equal(instrumentalScore({ tags: [{ name: 'instrumental' }, { name: 'vocal' }] }), 1);
+  assert.equal(instrumentalScore({ title: 'Ambient Flight (Electro Vocal Mix)' }), -1);
+  assert.equal(instrumentalScore({ genres: ['filmscore'] }), 1);
+  assert.equal(instrumentalScore({ title: 'Stuttgart' }), 0);
+});
+
+test('si la búsqueda precisa no da nada, amplía; prefiere la instrumental y no elige la cantada', async () => {
+  const queries: string[] = [];
+  const impl = async (url: string): Promise<Response> => {
+    const u = new URL(url);
+    if (u.hostname !== 'api.openverse.org') return new Response(mp3, { headers: { 'content-type': 'audio/mpeg' } });
+    queries.push(u.searchParams.get('q')!);
+    const results = queries.length === 1 ? [] : [
+      track({ id: 'cantada', filetype: 'mp32', url: 'https://prod-1.storage.jamendo.com/?trackid=2', tags: [{ name: 'vocal' }] }),
+      track({ id: 'dudosa', filetype: 'mp32', url: 'https://prod-1.storage.jamendo.com/?trackid=3' }),
+      track({ id: 'buena-1', filetype: 'mp32', url: 'https://prod-1.storage.jamendo.com/?trackid=4', tags: [{ name: 'instrumental' }] }),
+    ];
+    return new Response(JSON.stringify({ results }), { headers: { 'content-type': 'application/json' } });
+  };
+  const r = await new MusicLibrary({ enabled: true, fetchImpl: impl, cacheDir: tmp(), skipDnsCheck: true }).pick('dark_moody');
+  assert.deepEqual(queries, ['dark ambient', 'ambient']);
+  assert.equal(r.pick?.url, 'musiclib://buena-1.mp3');
+});
+
+test('sin red, alterna las pistas guardadas en vez de repetir siempre la primera', async () => {
+  const dir = tmp();
+  const index: Record<string, unknown> = {};
+  for (const id of ['pista-a', 'pista-b']) {
+    fs.writeFileSync(path.join(dir, id + '.mp3'), mp3);
+    index[id] = { file: id + '.mp3', credit: '', title: id, creator: '', license: 'CC0', source: 'x', mood: 'viral', at: 1 };
+  }
+  fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(index));
+  const lib = new MusicLibrary({ enabled: true, fetchImpl: fakeFetch([], { failSearch: true }).impl, cacheDir: dir, skipDnsCheck: true });
+  const seen = [(await lib.pick('viral')).pick!.url, (await lib.pick('viral')).pick!.url];
+  assert.notEqual(seen[0], seen[1]);
 });

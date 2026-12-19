@@ -14,7 +14,7 @@ const INPUT = { text: TEXT, purpose: 'viral', platform: 'vertical' };
 const AUTH = { authorization: 'Bearer t' };
 const meta = { provider: 'fake', model: 'm', ms: 1, repaired: false };
 const n = buildBrief(INPUT as never, CAPS, 1).sceneTexts.length;
-const dirRaw = () => ({ scenes: Array.from({ length: n }, () => ({ route: 'ai_image', visualPrompt: 'plano base', stockQuery: 'ahorro', motion: 'pan_right', transition: 'zoom', characterBeat: 'none', why: 'w' })), style: 'x', hookTreatment: 'y', pacing: 'fast' });
+const dirRaw = () => ({ scenes: Array.from({ length: n }, () => ({ route: 'ai_image', setting: 'imagined', visualPrompt: 'plano base', stockQuery: 'ahorro', motion: 'pan_right', transition: 'zoom', characterBeat: 'none', why: 'w' })), style: 'x', hookTreatment: 'y', pacing: 'fast' });
 const prodRaw = () => ({ voiceId: 'x', subtitleStyle: 'gaming', music: 'cinematic', musicVolume: 0.2, sfxByScene: Array.from({ length: n }, () => 'whoosh'), audioMix: { loudnessTarget: -14, musicDuckDb: -6 } });
 
 function fakeLlm(withAi = true) {
@@ -63,8 +63,9 @@ test('completado sin QC con inspección guardada fallida: 202/200 targeted, mism
   assert.equal(r.json.attempt, 1);
   assert.deepEqual([calls.director, calls.producer], [1, 1], 'sin llamadas nuevas a la IA');
   const sm = t.sent[1].sceneMedia;
-  assert.equal(sm[1].kind, 'stock', 'change_route: ai_image -> stock');
-  assert.equal(sm[0].kind, 'ai_image');
+  assert.equal(t.sent[0].sceneMedia[1].kind, 'ai', 'el vídeo IA es el motor principal');
+  assert.equal(sm[1].kind, 'ai_image', 'change_route: ai -> ai_image');
+  assert.equal(sm[0].kind, 'ai', 'otra toma del mismo motor');
   assert.match(sm[0].prompt, /encuadre distinto/);
   assert.equal(sm[0].variant, 1);
   assert.deepEqual(t.sent[1].audioMix, { loudnessTarget: -14, musicDuckDb: -6 });

@@ -19,11 +19,15 @@ export const PREFLIGHT_MAX_VISION_CALLS = 4;
 const VISION_BATCH = 2;
 /** Una escena con visión por debajo de esto se considera fuera de tema. */
 const MIN_VISION_SCORE = 40;
-const BLOCKING_FLAGS = new Set(['unreadable', 'no_video_stream', 'too_short', 'mostly_black', 'static']);
+const BLOCKING_FLAGS = new Set(['unreadable', 'no_video_stream', 'too_short', 'mostly_black', 'static', 'green_screen', 'dark_flash']);
+/** Nota de una escena que la visión debía mirar y no miró: ni aprobada ni suspendida. */
+export const UNREVIEWED_SCORE = 50;
+/** Versión del criterio: al cambiarlo, las notas guardadas con el criterio anterior dejan de valer. */
+const QC_RULES = 'v4|';
 
-export const qcKey = (mediaUrl: string, sceneText: string): string => crypto.createHash('sha256').update(`${mediaUrl}${sceneText}`).digest('hex');
+export const qcKey = (mediaUrl: string, sceneText: string): string => crypto.createHash('sha256').update(`${QC_RULES}${mediaUrl}${sceneText}`).digest('hex');
 
-export interface QcCacheEntry { at: number; ok: boolean; reasons: string[]; score: number; vision: boolean }
+export interface QcCacheEntry { at: number; ok: boolean; reasons: string[]; score: number; vision: boolean; freeSide?: 'left' | 'right' | 'none' }
 
 /** Caché persistente acotada: escritura atómica (tmp + rename), TTL y tope de entradas (se expulsan las más antiguas). */
 export class QcCache {
@@ -95,7 +99,7 @@ export interface PreflightSceneInput {
   retryable?: boolean;
 }
 
-export interface PreflightSceneResult { scene: number; ok: boolean; reasons: string[]; score: number; /** La visión validó esta escena (la inspección posterior no la reenvía). */ visionChecked?: boolean }
+export interface PreflightSceneResult { /** Banderas medidas en el clip (el Inspector final no las repite). */ flags?: string[]; freeSide?: 'left' | 'right' | 'none'; scene: number; ok: boolean; reasons: string[]; score: number; /** La visión validó esta escena (la inspección posterior no la reenvía). */ visionChecked?: boolean; /** La visión debía revisarla y no llegó a responder. */ unreviewed?: boolean }
 export interface PreflightResult { scenes: PreflightSceneResult[]; retried: number[]; usedAi: boolean; visionCalls: number; notes: string[] }
 
 export interface PreflightDeps {
@@ -107,6 +111,8 @@ export interface PreflightDeps {
   env?: NodeJS.ProcessEnv;
   trace?: AgentTrace;
   maxVisionCalls?: number;
+  /** El vídeo es 9:16: la visión juzga el recorte central que se verá, no el clip entero. */
+  vertical?: boolean;
   /** Tiempo máximo de extracción de un fotograma (por defecto 15 s). */
   frameTimeoutMs?: number;
   /** Si `aborted` pasa a true (plazo global vencido) no se inicia más trabajo. */
@@ -116,7 +122,7 @@ export interface PreflightDeps {
   reResolve?: (index: number, reasons: string[]) => Promise<PreflightSceneInput | null>;
 }
 
-interface Pending { input: PreflightSceneInput; tech: { reasons: string[]; ok: boolean; clipSec?: number }; res: PreflightSceneResult }
+interface Pending { input: PreflightSceneInput; tech: { reasons: string[]; ok: boolean; clipSec?: number; flags?: string[] }; res: PreflightSceneResult }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -137,7 +143,7 @@ export async function runPreflightWithDeadline(scenes: PreflightSceneInput[], de
 
 const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)));
 
-async function technical(input: PreflightSceneInput, deps: PreflightDeps): Promise<{ reasons: string[]; ok: boolean; score: number; clipSec?: number; remote?: boolean }> {
+async function technical(input: PreflightSceneInput, deps: PreflightDeps): Promise<{ reasons: string[]; ok: boolean; score: number; clipSec?: number; flags?: string[]; remote?: boolean }> {
   if (input.kind === 'text') return { reasons: [], ok: true, score: 100 };
   if (!input.file) return { reasons: ['remote_not_checked'], ok: true, score: 100, remote: true };
   if (input.isImage || input.kind === 'image') return { reasons: [], ok: true, score: 100 };
@@ -146,8 +152,11 @@ async function technical(input: PreflightSceneInput, deps: PreflightDeps): Promi
   const blocking = report.flags.filter((f) => BLOCKING_FLAGS.has(f));
   const soft = report.flags.filter((f) => !BLOCKING_FLAGS.has(f));
   const clipSec = report.metrics?.durationSec;
-  if (blocking.length) return { reasons: [...blocking, ...soft], ok: false, score: 0, clipSec };
-  return { reasons: soft, ok: true, score: soft.length ? 80 : 100, clipSec };
+  const flags = [...report.flags];
+  // Los primeros segundos deciden si la gente se queda: la escena 1 no puede ser una imagen casi quieta.
+  if (input.index === 0 && soft.includes('low_motion')) return { reasons: ['arranque_sin_movimiento', ...blocking, ...soft], ok: false, score: 0, clipSec, flags };
+  if (blocking.length) return { reasons: [...blocking, ...soft], ok: false, score: 0, clipSec, flags };
+  return { reasons: soft, ok: true, score: soft.length ? 80 : 100, clipSec, flags };
 }
 
 function visionPrompt(): string {
@@ -155,6 +164,10 @@ function visionPrompt(): string {
     + 'Juzga SOLO lo que ves: ¿la imagen ilustra de forma razonable la frase? '
     + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"off_topic|black|artifact|unreadable_text|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|none","detail":"frase corta"}]}]}. '
     + 'score alto = la imagen encaja con la frase; off_topic: no tiene relación con lo que se dice (otro tema, otro lugar, un objeto al azar); black: casi negro; artifact: deformaciones graves. '
+    + 'Marca SIEMPRE como artifact high: la misma persona repetida varias veces en la imagen, una imagen partida en paneles o collage, una pantalla verde o azul de croma sin rellenar, una marca comercial o logotipo muy visible que la frase no nombra, o marcas de agua de bancos de imágenes. '
+    + 'La gente lo ve un segundo en el móvil: si no se reconoce de un vistazo qué es (demasiado oscuro, demasiado recortado, borroso), es off_topic medium con score menor de 40, aunque el tema sea correcto. '
+    + 'Si la frase describe un estado (lleno, vacío, de noche, mucha gente) y la imagen muestra lo contrario, es off_topic medium con score menor de 40. '
+    + 'Añade a cada frame "freeSide":"left|right|none": a qué lado del tercio inferior cabe un personaje pequeño sin tapar caras, manos, texto ni el objeto principal; none si en ninguno. '
     + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
 }
 
@@ -165,7 +178,7 @@ function judgeVision(f: VisionFrame): { ok: boolean; reasons: string[] } {
   for (const it of f.issues) {
     if (it.kind === 'off_topic' && it.severity !== 'low') { fail = true; reasons.push(`off_topic${it.detail ? `: ${it.detail}` : ''}`.slice(0, 120)); }
     else if (it.kind === 'black' && it.severity === 'high') { fail = true; reasons.push('black'); }
-    else if (it.kind === 'artifact' && it.severity === 'high') { fail = true; reasons.push('artifact'); }
+    else if (it.kind === 'artifact' && it.severity === 'high') { fail = true; reasons.push(`artifact${it.detail ? `: ${it.detail}` : ''}`.slice(0, 120)); }
   }
   if (!fail && f.score < MIN_VISION_SCORE) { fail = true; reasons.push(`low_vision_score:${f.score}`); }
   return { ok: !fail, reasons };
@@ -174,6 +187,8 @@ function judgeVision(f: VisionFrame): { ok: boolean; reasons: string[] } {
 export async function runPreflight(scenes: PreflightSceneInput[], deps: PreflightDeps): Promise<PreflightResult> {
   const env = deps.env ?? process.env;
   const maxCalls = deps.maxVisionCalls ?? PREFLIGHT_MAX_VISION_CALLS;
+  // Vertical y horizontal ven recortes distintos del mismo clip: no comparten nota.
+  const cacheText = (text: string) => (deps.vertical ? `9:16|${text}` : text);
   const visionWanted = env.VF_INSPECTOR_VISION !== 'off' && deps.llm.available() && deps.llm.vision();
   const notes: string[] = [];
   const results = new Map<number, PreflightSceneResult>();
@@ -185,21 +200,21 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
   const stage = async (input: PreflightSceneInput): Promise<Pending | null> => {
     if (deps.abort?.aborted) return null;
     const keyUrl = input.cacheUrl ?? input.url;
-    const key = keyUrl ? qcKey(keyUrl, input.text) : undefined;
+    const key = keyUrl ? qcKey(keyUrl, cacheText(input.text)) : undefined;
     const hit = key ? deps.cache?.get(key) : undefined;
     // Un acierto de caché sirve si ya trae visión, o si hoy no hay visión que pedir, o si la escena ya falló.
     if (hit && (hit.vision || !visionWanted || !hit.ok)) {
-      results.set(input.index, { scene: input.index, ok: hit.ok, reasons: hit.reasons, score: hit.score, ...(hit.vision ? { visionChecked: true } : {}) });
+      results.set(input.index, { scene: input.index, ok: hit.ok, reasons: hit.reasons, score: hit.score, ...(hit.vision ? { visionChecked: true } : {}), ...(hit.freeSide ? { freeSide: hit.freeSide } : {}) });
       return null;
     }
     const t = await technical(input, deps);
     if (deps.abort?.aborted) return null;
-    const res: PreflightSceneResult = { scene: input.index, ok: t.ok, reasons: t.reasons, score: t.score };
+    const res: PreflightSceneResult = { scene: input.index, ok: t.ok, reasons: t.reasons, score: t.score, ...(t.flags ? { flags: t.flags } : {}) };
     results.set(input.index, res);
     const needsVision = t.ok && !!input.file && input.kind !== 'text' && visionWanted;
     // Solo se cachea lo definitivo: un fallo técnico (negro, estático, ilegible, error de ffmpeg) puede ser pasajero.
     if (!needsVision) { if (key && !t.remote && t.ok && !t.reasons.includes('qc_unavailable')) deps.cache?.set(key, { ok: true, reasons: res.reasons, score: res.score, vision: false }); if (t.remote) notes.push(`escena ${input.index + 1}: medio solo remoto, sin revisar`); return null; }
-    return { input, tech: { reasons: t.reasons, ok: t.ok, clipSec: t.clipSec }, res };
+    return { input, tech: { reasons: t.reasons, ok: t.ok, clipSec: t.clipSec, flags: t.flags }, res };
   };
 
   /** Una llamada de visión para ≤ 2 escenas. Devuelve false si se agotó el cupo. */
@@ -211,7 +226,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
       const dur = Math.max(0.1, Math.min(p.input.durationSec || 0, p.tech.clipSec ?? Infinity));
       const t = p.input.isImage || p.input.kind === 'image' ? 0 : Math.round((dur / 2) * 1000) / 1000;
       try {
-        const jpg = await withTimeout(deps.probe.frameJpeg(p.input.file as string, t, 384), deps.frameTimeoutMs ?? 15_000);
+        const jpg = await withTimeout(deps.probe.frameJpeg(p.input.file as string, t, 384, deps.vertical), deps.frameTimeoutMs ?? 15_000);
         images.push({ label: `escena ${p.input.index}`, base64: jpg.toString('base64'), mimeType: 'image/jpeg' });
         usable.push(p);
       } catch { notes.push(`escena ${p.input.index + 1}: no se pudo extraer el fotograma`); }
@@ -230,20 +245,37 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
       const p = usable.find((u) => u.input.index === f.scene);
       if (!p) continue;
       const j = judgeVision(f);
-      const res: PreflightSceneResult = { scene: f.scene, ok: j.ok, reasons: [...p.tech.reasons, ...j.reasons], score: f.score, visionChecked: true };
+      const res: PreflightSceneResult = { scene: f.scene, ok: j.ok, reasons: [...p.tech.reasons, ...j.reasons], score: f.score, visionChecked: true, ...(p.tech.flags ? { flags: p.tech.flags } : {}), ...(f.freeSide ? { freeSide: f.freeSide } : {}) };
       results.set(f.scene, res);
       // Definitivo = aprobado, o fuera de tema juzgado por visión (no se cachean negro/artefacto por si es un fallo pasajero).
-      if (!res.reasons.includes('qc_unavailable') && (res.ok || res.reasons.some((x) => x.startsWith('off_topic') || x.startsWith('low_vision_score'))) && (p.input.cacheUrl ?? p.input.url)) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, p.input.text), { ok: res.ok, reasons: res.reasons, score: res.score, vision: true });
+      if (!res.reasons.includes('qc_unavailable') && (res.ok || res.reasons.some((x) => x.startsWith('off_topic') || x.startsWith('low_vision_score'))) && (p.input.cacheUrl ?? p.input.url)) deps.cache?.set(qcKey((p.input.cacheUrl ?? p.input.url) as string, cacheText(p.input.text)), { ok: res.ok, reasons: res.reasons, score: res.score, vision: true, ...(res.freeSide ? { freeSide: res.freeSide } : {}) });
     }
     return true;
   };
 
+  const startedAt = Date.now();
+  // Espera corta: lo que aquí se gaste se le quita a buscar recambio para las escenas malas.
+  let retryWaitMs = Math.min(deps.llm?.visionRetryWaitMs ?? 0, 12_000);
+  const unseen = (p: Pending) => !results.get(p.input.index)?.visionChecked;
   const runVision = async (pending: Pending[]) => {
     // Primero lo más dudoso: relevancia más baja o desconocida (medios sin texto).
     const sorted = [...pending].sort((a, b) => (a.input.relevance ?? -1) - (b.input.relevance ?? -1));
     const size = deps.llm?.visionBatch ?? VISION_BATCH;
     for (let k = 0; k < sorted.length; k += size) {
       if (!(await visionBatch(sorted.slice(k, k + size)))) { notes.push(`visión: tope de ${maxCalls} llamadas; ${sorted.length - k} escena(s) sin revisar con visión`); break; }
+    }
+    // Un solo reintento si la IA no respondió (cupo por minuto) y queda tiempo de sobra dentro del plazo global.
+    const missed = sorted.filter(unseen);
+    if (missed.length && retryWaitMs > 0 && calls < maxCalls && !deps.abort?.aborted && Date.now() - startedAt < 20_000) {
+      const wait = retryWaitMs;
+      retryWaitMs = 0;
+      await new Promise((r) => setTimeout(r, wait));
+      await visionBatch(missed.slice(0, size));
+    }
+    // Lo que nadie miró no se da por perfecto.
+    for (const p of pending.filter(unseen)) {
+      const r = results.get(p.input.index);
+      if (r?.ok) results.set(p.input.index, { ...r, score: Math.min(r.score, UNREVIEWED_SCORE), reasons: [...r.reasons, 'sin_revisar'], unreviewed: true });
     }
   };
 
@@ -276,6 +308,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
   if (!deps.abort?.aborted) deps.cache?.flush();
   const out = scenes.map((s) => results.get(s.index) ?? { scene: s.index, ok: true, reasons: [], score: 100 });
   const bad = out.filter((r) => !r.ok).length;
-  say(usedAi ? 'done' : 'rules', `Preflight (${usedAi ? 'IA' : 'reglas'}): ${out.length - bad}/${out.length} escenas bien${retried.length ? `, ${retried.length} re-resuelta(s)` : ''}`);
+  const blind = out.filter((r) => r.unreviewed).length;
+  say(usedAi ? 'done' : 'rules', `Preflight (${usedAi ? 'IA' : 'reglas'}): ${out.length - bad - blind}/${out.length} escenas bien${blind ? `, ${blind} sin revisar` : ''}${retried.length ? `, ${retried.length} re-resuelta(s)` : ''}`);
   return { scenes: out.map((r) => ({ ...r, score: clamp(r.score) })), retried, usedAi, visionCalls: calls, notes };
 }

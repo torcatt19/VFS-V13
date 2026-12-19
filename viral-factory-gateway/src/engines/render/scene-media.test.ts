@@ -31,11 +31,11 @@ test('uploadKind solo acepta archivos subidos al propio Gateway', () => {
   assert.equal(uploadKind('file:///c:/x.png'), null);
 });
 
-test('normalizeSceneMedia: por defecto todo es texto y lo inválido es un error explícito', () => {
-  assert.deepEqual(normalizeSceneMedia(undefined, 3).specs.map((s) => s.kind), ['text', 'text', 'text']);
+test('normalizeSceneMedia defaults omitted scenes to auto; invalid input is explicit', () => {
+  assert.deepEqual(normalizeSceneMedia(undefined, 3).specs.map((s) => s.kind), ['auto', 'auto', 'auto']);
   const ok = normalizeSceneMedia([{ kind: 'image', url: '/v1/media/uploads/up_1.png' }, null, { kind: 'stock', query: 'ciudad de noche' }, { kind: 'ai' }], 4);
   assert.deepEqual(ok.errors, []);
-  assert.deepEqual(ok.specs.map((s) => s.kind), ['image', 'text', 'stock', 'ai']);
+  assert.deepEqual(ok.specs.map((s) => s.kind), ['image', 'auto', 'stock', 'ai']);
   assert.match(normalizeSceneMedia([{ kind: 'image', url: 'https://x.test/a.jpg' }], 1).errors[0], /sube primero/);
   assert.match(normalizeSceneMedia([{ kind: 'video', url: '/v1/media/uploads/up_1.png' }], 1).errors[0], /es una imagen/);
   assert.match(normalizeSceneMedia([{ kind: 'magia' }], 1).errors[0], /no válido/);

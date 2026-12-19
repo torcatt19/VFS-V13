@@ -15,7 +15,7 @@ export const CF_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 export const CF_IMAGE_MODEL_KLEIN = '@cf/black-forest-labs/flux-2-klein-4b';
 export type CloudflareImageModelChoice = 'flux-2-klein-4b' | 'flux-1-schnell';
 export function normalizeImageModel(v: unknown): CloudflareImageModelChoice { return String(v || '').toLowerCase().includes('schnell') ? 'flux-1-schnell' : 'flux-2-klein-4b'; }
-export interface GenerateOptions { width?: number; height?: number; seed?: number }
+export interface GenerateOptions { width?: number; height?: number; seed?: number; /** Imágenes de referencia (máx. 4, solo klein): mantiene personajes entre escenas. Comprobado con la API real el 19-dic-2026. */ references?: Buffer[] }
 /** Múltiplos de 16 entre 256 y 1920 (límites documentados de klein). */
 export function clampDim(n: number): number { return Math.max(256, Math.min(1920, Math.round(n / 16) * 16)); }
 export const CF_PROTOCOL_SOURCE = 'general_knowledge_unverified' as const;
@@ -86,6 +86,7 @@ export class CloudflareImageGenerator {
           return await this.request('flux-2-klein-4b', text, opts);
         } catch (e) {
           const st = e instanceof CloudflareImageError ? e.status : undefined;
+          if (opts.references?.length) throw e; // schnell no ve las referencias: saldría otro personaje
           if (st === 401 || st === 402 || st === 403 || st === 429) throw e;
           return await this.request('flux-1-schnell', text, opts);
         }
@@ -109,6 +110,7 @@ export class CloudflareImageGenerator {
       form.append('width', String(width));
       form.append('height', String(height));
       if (typeof opts.seed === 'number' && Number.isFinite(opts.seed)) form.append('seed', String(Math.floor(opts.seed) >>> 0));
+      (opts.references ?? []).slice(0, 4).forEach((ref, i) => form.append(`input_image_${i}`, new Blob([new Uint8Array(ref)], { type: ref[0] === 0xff ? 'image/jpeg' : 'image/png' }), `ref${i}.${ref[0] === 0xff ? 'jpg' : 'png'}`));
       init = { method: 'POST', headers: { authorization: `Bearer ${this.cfg.apiToken}` }, body: form };
     } else {
       init = { method: 'POST', headers: { authorization: `Bearer ${this.cfg.apiToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt: text, steps: Math.max(1, Math.min(8, this.cfg.steps ?? 4)) }) };

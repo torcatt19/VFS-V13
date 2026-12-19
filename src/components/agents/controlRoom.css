@@ -29,7 +29,7 @@
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 60;
+  z-index: 1100;
   width: 320px;
   max-width: calc(100vw - 32px);
   padding: 10px 12px 11px;
@@ -108,7 +108,7 @@
 
 /* ---------- Desplegado: pantalla completa ---------- */
 .vfcr-overlay {
-  position: fixed; inset: 0; z-index: 60;
+  position: fixed; inset: 0; z-index: 1100;
   display: flex; flex-direction: column;
   padding: clamp(16px, 3vw, 36px);
   background:
@@ -198,3 +198,6 @@
   .vfcr-orb[data-state='idle'] { opacity: 0.8; }
   .vfcr-orb[data-state='working']::after { background: var(--hue); }
 }
+
+/* Sobre la pantalla «Crear vídeo» (Modo IA), la sala queda por encima de la barra del botón. */
+body:has(.vf-create-screen) .vfcr-chip { bottom: 92px; }

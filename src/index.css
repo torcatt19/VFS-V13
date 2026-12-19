@@ -114,3 +114,16 @@ body {
   animation: vf-kenburns-pan 5s ease-in-out forwards;
 }
 
+
+/* VFS_VISUAL_POLISH_LAYER */
+section[aria-label="Qué vídeo quieres"] > div {
+  border-radius: 1rem;
+}
+
+/* VFS_STUDIO_UI_OVERHAUL */
+button:not(:disabled) {
+  transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.985);
+}

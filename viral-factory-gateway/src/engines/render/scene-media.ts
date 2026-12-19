@@ -1,17 +1,34 @@
-/**
+﻿/**
  * Medios por escena para la producción local. Lógica pura (sin red): valida lo que pide el usuario, elige el mejor
  * resultado de una búsqueda de stock y compone el crédito de autoría. La red y los archivos viven en la ruta.
  */
 import type { UnifiedMediaItem } from '../media/router.js';
+import { sanitizeCast, type CastMember } from './ai-keyframe.js';
 
-export type SceneSourceKind = 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto';
+export type SceneSourceKind = 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'blender' | 'auto';
+
+export interface BlenderSceneSpec {
+  environment: 'city' | 'interior' | 'lab' | 'landscape' | 'studio' | 'product_stage' | 'road';
+  camera: 'wide' | 'push_in' | 'orbit' | 'tracking' | 'aerial' | 'static';
+  lighting: 'daylight' | 'golden_hour' | 'night' | 'neon' | 'studio' | 'soft';
+  animation: 'none' | 'turntable' | 'drive_by' | 'flythrough' | 'assembly' | 'idle';
+  style: 'cinematic' | 'realistic' | 'stylized' | 'sci_fi' | 'advertising';
+  objects: Array<{
+    type: 'building' | 'vehicle' | 'product' | 'table' | 'machine' | 'person' | 'tree' | 'rock' | 'light' | 'sign';
+    description?: string;
+  }>;
+}
 
 export interface SceneMediaSpec {
   kind: SceneSourceKind;
+  /** Instrucciones 3D estructuradas para el renderizador local Blender. */
+  blenderScene?: BlenderSceneSpec;
   /** image/video: archivo ya subido al Gateway (/v1/media/uploads/…). */
   url?: string;
   /** stock: búsqueda (si falta se usa el texto de la escena). */
   query?: string;
+  /** stock / auto: hasta 3 búsquedas en inglés (literal, otra forma de mostrar la acción, detalle); la primera es `query`. */
+  queries?: string[];
   /** video: clip generado por IA importado por la ruta Kaggle (solo válido si el archivo se llama gen_… y lo creó el Gateway). */
   generated?: boolean;
   /** ai / ai_image / auto: descripción visual del plano (si falta se usa el texto de la escena). */
@@ -20,6 +37,10 @@ export interface SceneMediaSpec {
   variant?: number;
   /** Movimiento 2.5D elegido por el director de arte (si falta, rota por índice). */
   camera?: 'push' | 'pull' | 'drift_left' | 'drift_right';
+  /** ai / ai_image / auto: personajes que se repiten en la historia y salen en esta escena (aspecto fijo). */
+  cast?: CastMember[];
+  /** ai: sigue la misma acción y lugar que la escena anterior; su toma empieza en el último fotograma de aquella. */
+  continues?: boolean;
   /** auto: modalidad que el Director Visual eligió para ESTE plano (la escalera empieza por ella). */
   prefer?: ScenePreference;
 }
@@ -56,6 +77,19 @@ export function uploadKind(url: string): 'image' | 'video' | null {
 }
 
 /** Normaliza lo que llega del cliente: una entrada por escena; lo no válido es un error claro (nunca se ignora en silencio). */
+/** Hasta 3 búsquedas de 120 caracteres, sin vacías ni repetidas; undefined si no queda ninguna. */
+function cleanQueries(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const q of raw) {
+    if (typeof q !== 'string') continue;
+    const t = q.trim().slice(0, 120);
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+    if (out.length === 3) break;
+  }
+  return out.length ? out : undefined;
+}
+
 export function normalizeSceneMedia(raw: unknown, sceneCount: number): { specs: SceneMediaSpec[]; errors: string[] } {
   const errors: string[] = [];
   const specs: SceneMediaSpec[] = Array.from({ length: sceneCount }, () => ({ kind: 'auto' as const }));
@@ -67,7 +101,7 @@ export function normalizeSceneMedia(raw: unknown, sceneCount: number): { specs: 
     if (item === null || item === undefined) return;
     const o = item as Record<string, unknown>;
     const kind = String(o.kind || 'text') as SceneSourceKind;
-    if (!['text', 'image', 'video', 'stock', 'ai', 'ai_image', 'stickman', 'auto'].includes(kind)) {
+    if (!['text', 'image', 'video', 'stock', 'ai', 'ai_image', 'stickman', 'blender', 'auto'].includes(kind)) {
       errors.push(`Escena ${n}: tipo de fuente no válido (${String(o.kind).slice(0, 20)}).`);
       return;
     }
@@ -82,9 +116,72 @@ export function normalizeSceneMedia(raw: unknown, sceneCount: number): { specs: 
       } else specs[i] = { kind, url };
       return;
     }
+    if (kind === 'blender') {
+      const rawScene = o.blenderScene;
+      if (!rawScene || typeof rawScene !== 'object' || Array.isArray(rawScene)) {
+        errors.push(`Escena ${n}: falta la especificación 3D del Director.`);
+        return;
+      }
+      const b = rawScene as Record<string, unknown>;
+      const oneOf = (value: unknown, values: string[]) =>
+        typeof value === 'string' && values.includes(value);
+
+      const environments = ['city','interior','lab','landscape','studio','product_stage','road'];
+      const cameras = ['wide','push_in','orbit','tracking','aerial','static'];
+      const lights = ['daylight','golden_hour','night','neon','studio','soft'];
+      const animations = ['none','turntable','drive_by','flythrough','assembly','idle'];
+      const styles = ['cinematic','realistic','stylized','sci_fi','advertising'];
+      const objectTypes = ['building','vehicle','product','table','machine','person','tree','rock','light','sign'];
+
+      if (!oneOf(b.environment, environments) ||
+          !oneOf(b.camera, cameras) ||
+          !oneOf(b.lighting, lights) ||
+          !oneOf(b.animation, animations) ||
+          !oneOf(b.style, styles) ||
+          !Array.isArray(b.objects) ||
+          b.objects.length > 12 ||
+          !b.objects.every((item) =>
+            !!item && typeof item === 'object' &&
+            oneOf((item as Record<string, unknown>).type, objectTypes) &&
+            ((item as Record<string, unknown>).description === undefined ||
+             typeof (item as Record<string, unknown>).description === 'string')
+          )) {
+        errors.push(`Escena ${n}: especificación 3D inválida o contiene objetos no permitidos.`);
+        return;
+      }
+
+      const objects = (b.objects as Array<Record<string, unknown>>).map((item) => ({
+        type: item.type as BlenderSceneSpec['objects'][number]['type'],
+        ...(typeof item.description === 'string'
+          ? { description: item.description.slice(0, 60) }
+          : {})
+      }));
+
+      specs[i] = {
+        kind: 'blender',
+        prompt: typeof o.prompt === 'string' ? o.prompt.slice(0, 900) : undefined,
+        blenderScene: {
+          environment: b.environment as BlenderSceneSpec['environment'],
+          camera: b.camera as BlenderSceneSpec['camera'],
+          lighting: b.lighting as BlenderSceneSpec['lighting'],
+          animation: b.animation as BlenderSceneSpec['animation'],
+          style: b.style as BlenderSceneSpec['style'],
+          objects
+        }
+      };
+      return;
+    }
     const variant = Number.isInteger(o.variant) && Number(o.variant) > 0 ? Math.min(5, Number(o.variant)) : undefined;
-    if (kind === 'stock') specs[i] = { kind, query: typeof o.query === 'string' ? o.query.slice(0, 120) : undefined, ...(variant ? { variant } : {}) };
-    else if (kind === 'ai' || kind === 'ai_image' || kind === 'stickman' || kind === 'auto') specs[i] = { kind, prompt: typeof o.prompt === 'string' ? o.prompt.slice(0, 900) : undefined, ...(['push', 'pull', 'drift_left', 'drift_right'].includes(String(o.camera)) ? { camera: o.camera as NonNullable<SceneMediaSpec['camera']> } : {}), ...(kind === 'auto' && typeof o.query === 'string' && o.query.trim() ? { query: o.query.trim().slice(0, 120) } : {}), ...(kind === 'auto' && ['stock', 'ai_video', 'ai_image', 'stickman', 'text'].includes(String(o.prefer)) ? { prefer: o.prefer as ScenePreference } : {}), ...(variant ? { variant } : {}) };
+    if (kind === 'text') {
+      // Solo se conserva el prompt si es una escena dibujada elegida por el Director ([dibujo:…] frase).
+      const p = typeof o.prompt === 'string' ? o.prompt.trim() : '';
+      specs[i] = /^\[dibujo:[a-z_]{3,24}\]/.test(p) ? { kind, prompt: p.slice(0, 900) } : { kind };
+      return;
+    }
+    const queries = cleanQueries(o.queries);
+    const cast = sanitizeCast(o.cast);
+    if (kind === 'stock') specs[i] = { kind, ...(typeof o.prompt === 'string' && o.prompt.trim() ? { prompt: o.prompt.trim().slice(0, 1200) } : {}), query: typeof o.query === 'string' ? o.query.slice(0, 120) : undefined, ...(queries ? { queries } : {}), ...(variant ? { variant } : {}) };
+    else if (kind === 'ai' || kind === 'ai_image' || kind === 'stickman' || kind === 'auto') specs[i] = { kind, prompt: typeof o.prompt === 'string' ? o.prompt.slice(0, 1200) : undefined, ...(['push', 'pull', 'drift_left', 'drift_right'].includes(String(o.camera)) ? { camera: o.camera as NonNullable<SceneMediaSpec['camera']> } : {}), ...(kind !== 'stickman' && typeof o.query === 'string' && o.query.trim() ? { query: o.query.trim().slice(0, 120) } : {}), ...(kind !== 'stickman' && queries ? { queries } : {}), ...(kind !== 'stickman' && cast ? { cast } : {}), ...(kind === 'ai' && o.continues === true && i > 0 ? { continues: true } : {}), ...(kind === 'auto' && ['stock', 'ai_video', 'ai_image', 'stickman', 'text'].includes(String(o.prefer)) ? { prefer: o.prefer as ScenePreference } : {}), ...(variant ? { variant } : {}) };
   });
   const stock = specs.filter((s) => s.kind === 'stock').length;
   const ai = specs.filter((s) => s.kind === 'ai').length;
@@ -143,6 +240,8 @@ export function pickStockItem(
     ? scored.filter(({ rel }) => (terms.length === 1 ? rel >= 0.45 : rel >= 0.30))
     : scored;
 
+  // Sin coincidencias de palabras (p. ej. búsqueda en español contra títulos en inglés) se usa el orden por puntuación, no se descarta todo.
+
   const pool = filtered.length ? filtered : scored;
 
   const wantPortrait = aspect === '9:16';
@@ -198,6 +297,8 @@ export interface SceneSourceReport {
   qc?: { sharpness: number; flags: string[]; regenerated: boolean; layout: 'cover' | 'fit_blur'; depth?: 'depth_anything_v2_small' | 'pseudo' };
   /** Solo con finishPreset 'social_pro': puntuación 0-100 de relevancia del stock elegido (título + ruta, orientación, resolución). */
   relevance?: { score: number; title?: string };
+  /** Solo con finishPreset 'social_pro' y visión disponible: el clip se eligió mirando miniaturas (puntuación 0-100, motivo y la búsqueda que lo dio). */
+  visualPick?: { score: number; reason: string; query: string };
 }
 
 export type LadderStep = 'ai_video' | 'ai_image' | 'stock' | 'stickman' | 'text';
@@ -212,6 +313,8 @@ export interface LadderCapabilities {
   stock: boolean;
   /** Stickman Video Director instalado en este PC (animación de palitos, local y gratis). */
   stickman?: boolean;
+  /** Motor 3D Blender EEVEE/Workbench disponible en el Gateway. */
+  blender?: boolean;
 }
 
 function available(caps: LadderCapabilities, s: LadderStep): boolean {
@@ -280,4 +383,6 @@ export function stylesForPrompt(prompt: string): string[] {
   for (const [re, tag] of rules) if (re.test(t) && !out.includes(tag)) out.push(tag);
   return out.slice(0, 4);
 }
+
+
 

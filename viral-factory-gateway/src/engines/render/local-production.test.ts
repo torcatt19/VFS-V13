@@ -34,11 +34,17 @@ test('Producción local: rota los colores o respeta el elegido', () => {
   assert.ok(fixed.scenes.every((s) => s.mood === 'warm_film'));
 });
 
-test('Producción local: rechaza guion vacío, demasiado largo o con demasiadas ideas', () => {
+test('Producción local: rechaza guion vacío o demasiado largo; con muchas ideas las agrupa y conserva toda la narración', () => {
   assert.throws(() => planLocalProduction('  '), /demasiado corto/);
   assert.throws(() => planLocalProduction('a'.repeat(LOCAL_PRODUCTION_LIMITS.maxChars + 1)), /demasiado largo/);
   const muchas = Array.from({ length: 20 }, (_, i) => `Idea número ${i} ${'palabra '.repeat(8).trim()}.`).join(' ');
-  assert.throws(() => planLocalProduction(muchas), /demasiadas ideas/);
+  const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+  for (const historia of [muchas, Array(17).fill('El viejo faro llevaba años apagado cuando la niña subió por primera vez las escaleras con una linterna en la mano.').join(' ')]) {
+    const p = planLocalProduction(historia);
+    assert.ok(p.scenes.length <= LOCAL_PRODUCTION_LIMITS.maxScenes);
+    assert.equal(squash(p.scenes.map((s) => s.text).join(' ')), squash(historia), 'no se pierde ni una palabra');
+    assert.ok(p.scenes.every((s) => s.durationSec >= s.text.split(/\s+/).length / LOCAL_PRODUCTION_LIMITS.wordsPerSecond - 0.01), 'da tiempo a decirla');
+  }
 });
 
 test('Producción local: un solo pedido produce un MP4 real, sin IA (se omite sin ffmpeg)', async (t) => {

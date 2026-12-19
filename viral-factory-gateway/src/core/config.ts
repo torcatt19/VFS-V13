@@ -386,7 +386,7 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
       groq: env.GROQ_DEFAULT_MODEL || 'llama-3.3-70b-versatile',
       cerebras: env.CEREBRAS_DEFAULT_MODEL || 'llama-3.3-70b',
       sambanova: env.SAMBANOVA_DEFAULT_MODEL || 'Meta-Llama-3.3-70B-Instruct',
-      nvidia: env.NVIDIA_DEFAULT_MODEL || 'meta/llama-3.3-70b-instruct',
+      nvidia: env.NVIDIA_DEFAULT_MODEL || 'meta/llama-3.1-70b-instruct',
       huggingface: env.HUGGINGFACE_DEFAULT_MODEL || 'Qwen/Qwen2.5-72B-Instruct',
       openrouter: env.OPENROUTER_DEFAULT_MODEL || 'openrouter/free',
       mistral: env.MISTRAL_DEFAULT_MODEL || 'pixtral-12b-2409',

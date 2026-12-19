@@ -1,0 +1,39 @@
+﻿{
+  "version": 1,
+  "defaultWhenUnclear": "none",
+  "character": {
+    "requireAlphaChannel": true,
+    "addBackgroundOrBox": false,
+    "minSegmentDurationSec": 3.2,
+    "minActiveDurationSec": 2.2,
+    "blockedSceneKeywords": [
+      "dna", "adn", "helix", "helice", "molecule", "molecula",
+      "abstract", "fractal", "grid", "wireframe", "particle", "particula",
+      "shader", "code", "codigo", "matrix", "circuit", "outro", "cierre", "despedida"
+    ],
+    "walkableSceneKeywords": [
+      "street", "calle", "park", "parque", "city", "ciudad",
+      "walk", "caminar", "path", "sendero", "avenue", "avenida",
+      "sidewalk", "acera", "office", "oficina", "studio", "estudio"
+    ],
+    "explanatoryCueKeywords": [
+      "explic", "ejemplo", "historia", "metafora", "imagina", "piensa",
+      "paso a paso", "como funciona", "por eso", "en resumen", "clave",
+      "resultado", "story", "example", "metaphor", "explain", "imagine"
+    ]
+  },
+  "photoInsert": {
+    "minSegmentDurationSec": 2.6,
+    "durationSecRange": [2.0, 3.4],
+    "avoidOverlapWithCharacter": true,
+    "blockedOffTopicKeywords": [
+      "navidad", "christmas", "arbol navideno", "chimenea",
+      "radio antigua", "pareja de espaldas", "random", "relleno"
+    ],
+    "topicKeywords": [
+      "guion", "escena", "edicion", "musica", "subtitulo", "ia",
+      "inteligencia artificial", "flujo", "proceso", "herramienta", "ejemplo", "dato",
+      "script", "scene", "edit", "music", "subtitle", "ai", "workflow", "tool", "example"
+    ]
+  }
+}

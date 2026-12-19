@@ -196,3 +196,45 @@ test('plazo vencido: un reResolve en vuelo que acaba tarde no emite eventos ni c
   assert.equal(events.length, before, 'sin eventos tras el plazo');
   assert.ok(late <= 1, 'no se lanza un segundo reResolve');
 });
+
+test('una escena que la visión no llega a mirar queda sin revisar con 50, no con 100', async () => {
+  const says: string[] = [];
+  const r = await runPreflight([scene(0)], mk(fakeLlm(() => ({ score: 90 }), { seen: () => 99 }), { say: (_s, t) => says.push(t) }));
+  assert.equal(r.scenes[0].score, 50);
+  assert.equal(r.scenes[0].unreviewed, true);
+  assert.ok(r.scenes[0].reasons.includes('sin_revisar'));
+  assert.match(says.at(-1) ?? '', /0\/1 escenas bien, 1 sin revisar/);
+});
+
+test('si la IA no responde a la primera, se reintenta una vez y la escena queda revisada', async () => {
+  let n = 0;
+  const llm = { ...fakeLlm(() => ({ score: 91 })), visionRetryWaitMs: 1 };
+  const json = llm.json.bind(llm);
+  llm.json = (async (p: Parameters<typeof json>[0]) => (n++ === 0 ? null : json(p))) as typeof llm.json;
+  const r = await runPreflight([scene(0)], mk(llm));
+  assert.equal(n, 2);
+  assert.equal(r.scenes[0].score, 91);
+  assert.equal(r.scenes[0].unreviewed, undefined);
+});
+
+test('pantalla verde, tramos en negro y un arranque sin movimiento se rehacen; una escena 2 tranquila no', async () => {
+  const flags: Record<string, string[]> = { clip0: ['low_motion'], clip1: ['green_screen'], clip2: ['dark_flash'], clip3: ['low_motion'] };
+  const assessClip = async (f: string) => { const k = /(clip\d)/.exec(f)?.[1]; return { ...(await okClip()), flags: ((k && flags[k]) || []) as ClipQcReport['flags'] }; };
+  const r = await runPreflight([0, 1, 2, 3].map((i) => scene(i)), mk(fakeLlm(() => ({ score: 90 })), { assessClip, reResolve: async (i) => scene(i, { url: `/v1/media/uploads/nuevo${i}.mp4`, file: `C:/x/nuevo${i}.mp4` }) }));
+  assert.deepEqual(r.retried, [0, 1, 2]);
+  assert.ok(r.scenes.every((s) => s.ok));
+});
+
+test('freeSide: se guarda el lado libre válido, se ignora lo inválido y la visión mira el recorte vertical', async () => {
+  const asked: unknown[] = [];
+  const llm = { ...fakeLlm(() => ({ score: 90 })), async json<T>(p: { validate: (r: unknown) => T | null; system: string }) {
+    assert.match(p.system, /freeSide/);
+    const data = p.validate({ framesSeen: 2, frames: [{ scene: 0, score: 90, issues: [], freeSide: 'none' }, { scene: 1, score: 90, issues: [], freeSide: 'arriba' }] });
+    return data === null ? null : { data, meta: { provider: 'f', model: 'm', ms: 1, repaired: false } };
+  } } as never;
+  const r = await runPreflight([scene(0), scene(1)], mk(llm, { vertical: true, probe: { async frameJpeg(_f: string, _t: number, _w: number, vertical?: boolean) { asked.push(vertical); return Buffer.from('x'); } } }));
+  assert.equal(r.scenes[0].freeSide, 'none');
+  assert.equal(r.scenes[1].freeSide, undefined);
+  assert.deepEqual(asked, [true, true]);
+  assert.ok(Array.isArray(r.scenes[0].flags), 'las banderas medidas viajan al Inspector');
+});

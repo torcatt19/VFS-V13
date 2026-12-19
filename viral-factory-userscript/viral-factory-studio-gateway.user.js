@@ -1,4 +1,4 @@
-// ==UserScript==
+﻿// ==UserScript==
 // @name         Viral Factory Studio — Movable Panel & Gateway Bridge (Contract 2.1.0)
 // @namespace    https://viralfactory.studio/
 // @version      2.2.1
@@ -1020,4 +1020,17 @@
 
   // Delay slightly to let MV3 content scripts mount first so we avoid duplicate floating buttons
   setTimeout(() => mountTampermonkeyPanel(false), 650);
+})();
+
+// --- VFS Character Manager Loader ---
+(() => {
+  if (document.getElementById("vfs-character-ui-script")) return;
+  const s = document.createElement("script");
+  s.id = "vfs-character-ui-script";
+  s.src = "http://127.0.0.1:8787/vfs-character-ui.js";
+  s.onerror = () => {
+    // Fallback local si el servidor no expone /vfs-character-ui.js aun
+    window.VFS_CHARACTER_FALLBACK = true;
+  };
+  (document.head || document.documentElement).appendChild(s);
 })();

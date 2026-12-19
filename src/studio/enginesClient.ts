@@ -1,6 +1,7 @@
 // Cliente del catalogo modular de motores de video (/v1/engines del Gateway).
 // Consultar el catalogo NO consume creditos. Solo `startComparison` crea trabajos de generacion.
 import { gwFetch, normalizeGatewayBaseUrl, type GatewayConfig } from './gatewayClient.ts';
+import type { InspectionReport } from './teamReport.ts';
 
 export type EngineState = 'verified_generation' | 'connected_no_video' | 'configured' | 'ready_to_connect' | 'researched';
 export type EngineGroup = 'conectados_y_probados' | 'preparados_para_conectar' | 'investigados';
@@ -240,6 +241,8 @@ export interface ProduceLocalJobResult {
   attributions?: Array<{ scene: number; credit: string }>;
   /** Música de fondo usada: real (Openverse, con su crédito), sintética, la tuya o ninguna. */
   music?: { source: 'none' | 'user' | 'library' | 'synthetic'; credit?: string };
+  /** Personaje dibujado bajo los subtítulos (o por qué no salió). */
+  character?: { requestedId?: string; usedId?: string; usedName?: string; scenes?: number[]; note?: string };
 }
 
 /** Envia UN trabajo de video al motor indicado (sin sustitucion silenciosa: el Gateway usa ese proveedor o falla). */
@@ -273,7 +276,7 @@ export async function getSingleJob(cfg: GatewayConfig, jobId: string): Promise<S
     error: j.error,
     logs: j.logs,
     qc: j.result?.qc,
-    result: j.result ? { aiUsed: j.result.aiUsed, sceneSources: j.result.sceneSources, attributions: j.result.attributions, music: j.result.music } : undefined,
+    result: j.result ? { aiUsed: j.result.aiUsed, sceneSources: j.result.sceneSources, attributions: j.result.attributions, music: j.result.music, character: j.result.character } : undefined,
   };
 }
 
@@ -283,12 +286,23 @@ export interface ProduceLocalBody {
   aspectRatio: '9:16' | '16:9';
   subtitleStyle: 'hormozi' | 'minimalist' | 'gaming' | 'cinema';
   visualMood: 'auto' | 'neon_cyber' | 'cinematic' | 'warm_film' | 'dark_moody';
-  voiceProvider: 'none' | 'auto';
+  voiceProvider: 'none' | 'auto' | 'edge_tts' | 'local_windows' | 'gemini' | 'openai' | 'elevenlabs';
   music: 'none' | 'auto';
   ctaText?: string;
   watermarkHandle?: string;
   /** Una entrada por escena (text | image | video con archivo ya subido | stock | ai). */
-  sceneMedia?: Array<{ kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; prompt?: string; generated?: boolean } | null>;
+  sceneMedia?: Array<{ kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; queries?: string[]; cast?: Array<{ id: string; look: string }>; prompt?: string; generated?: boolean } | null>;
+  /** Personaje (PNG del catálogo del Gateway) dibujado bajo los subtítulos. Sin clave = sin personaje. */
+  character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' };
+  /** Agentes IA (Modo IA): voz elegida, pista de música, ajustes por escena y mezcla de audio. Solo se envían con «Usar Director y Productor IA»; nunca tocan visualMood. */
+  voiceId?: string;
+  musicMood?: string;
+  musicVolume?: number;
+  voiceRate?: number;
+  sceneStyle?: AgentSceneStyle[];
+  audioMix?: { loudnessTarget: number; musicDuckDb: number };
+  /** «Acabado profesional para redes» (solo 9:16). Ausente = acabado de siempre. */
+  finishPreset?: 'social_pro';
 }
 
 export interface PlanScene {
@@ -298,14 +312,25 @@ export interface PlanScene {
 }
 
 /** Vista previa del plan de escenas (no cobra ni crea trabajos). */
-export async function previewScenePlan(cfg: GatewayConfig, script: string, visualMood: string): Promise<{ scenes: PlanScene[]; totalDurationSec: number }> {
-  const res = await gwFetch<{ ok: boolean; plan: { scenes: PlanScene[]; totalDurationSec: number } }>(
+export async function previewScenePlan(cfg: GatewayConfig, script: string, visualMood: string): Promise<{ scenes: PlanScene[]; totalDurationSec: number; pendingRewrite?: boolean }> {
+  const res = await gwFetch<{ ok: boolean; plan: { scenes: PlanScene[]; totalDurationSec: number }; script?: { pendingRewrite?: boolean } }>(
     cfg,
     '/v1/render/produce-local/plan',
     { method: 'POST', body: JSON.stringify({ script, visualMood }) },
     10000
   );
-  return { scenes: res.plan.scenes.map((x) => ({ index: x.index, text: x.text, durationSec: x.durationSec })), totalDurationSec: res.plan.totalDurationSec };
+  return { scenes: res.plan.scenes.map((x) => ({ index: x.index, text: x.text, durationSec: x.durationSec })), totalDurationSec: res.plan.totalDurationSec, ...(res.script?.pendingRewrite ? { pendingRewrite: true } : {}) };
+}
+
+/** Reescribe un guion con instrucciones en narración natural (solo a petición; 0 créditos). 422 script_has_instructions si no se puede. */
+export async function polishScript(cfg: GatewayConfig, req: { script: string; targetSec?: number; finishPreset?: 'social_pro' }): Promise<{ narration: string; source: 'clean' | 'ai' | 'rules'; changed: boolean; removed: string[] }> {
+  const res = await gwFetch<{ ok: boolean; narration: string; source: 'clean' | 'ai' | 'rules'; changed: boolean; removed: string[] }>(
+    cfg,
+    '/v1/agents/polish-script',
+    { method: 'POST', body: JSON.stringify(req) },
+    40000
+  );
+  return { narration: res.narration, source: res.source, changed: res.changed, removed: res.removed ?? [] };
 }
 
 export interface ProduceLocalResult {
@@ -345,12 +370,14 @@ export interface DirectorPurpose { id: string; label: string; hint: string; defa
 export interface DirectorPlatform { id: 'vertical' | 'horizontal'; label: string; aspect: '9:16' | '16:9'; hint: string }
 export interface DirectorPresets { purposes: DirectorPurpose[]; platforms: DirectorPlatform[]; maxAttempts: number }
 export interface AgentNoteView { agent: 'guionista' | 'director' | 'productor' | 'calidad'; text: string }
-export interface DirectorBriefView { scenes: number; totalDurationSec: number; aspectRatio: '9:16' | '16:9'; routes: string[]; agents: AgentNoteView[]; upgrades: string[] }
+export interface DirectorBriefView { /** Duración estimada de cada escena (s), en el mismo orden que sceneTexts. */ sceneDurations?: number[]; sceneTexts?: string[]; scenes: number; totalDurationSec: number; aspectRatio: '9:16' | '16:9'; routes: string[]; agents: AgentNoteView[]; upgrades: string[] }
 export interface DirectorRun extends DirectorBriefView {
-  sceneTexts?: string[]; jobId: string; attempt: number; maxAttempts: number; strategy: string }
+  sceneTexts?: string[]; jobId: string; attempt: number; maxAttempts: number; strategy: string;
+  /** Quién decidió: IA o reglas (Director y Productor). */ agentsRun?: { director: 'ai' | 'rules'; producer: 'ai' | 'rules' };
+  /** Reintento dirigido (solo corrige lo que halló el Inspector). */ targeted?: boolean }
 export type VoiceChoiceView = 'auto' | 'femenina' | 'masculina';
 export type SubtitleChoiceView = 'auto' | 'hormozi' | 'minimalist' | 'gaming' | 'cinema';
-export interface DirectorRequest { /** «stickman»: todo el vídeo como animación de palitos (si está instalado). */ visualStyle?: 'auto' | 'stickman'; text: string; purpose: string; platform: 'vertical' | 'horizontal'; handle?: string; cta?: string; voice?: VoiceChoiceView; subtitleStyle?: SubtitleChoiceView; variants?: number[]; /** USD totales para vídeo IA de pago (solo si el Gateway lo permite). */ videoBudgetUsd?: number }
+export interface DirectorRequest { /** Personaje elegido (ver CharacterPicker). */ character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' }; /** «stickman»: todo el vídeo como animación de palitos (si está instalado). */ visualStyle?: 'auto' | 'stickman'; text: string; purpose: string; platform: 'vertical' | 'horizontal'; handle?: string; cta?: string; voice?: VoiceChoiceView; subtitleStyle?: SubtitleChoiceView; variants?: number[]; /** USD totales para vídeo IA de pago (solo si el Gateway lo permite). */ videoBudgetUsd?: number; /** Ajustes por escena: null = «el Director decide»; un valor sustituye la fuente de esa escena. */ sceneOverrides?: Array<{ kind: string; url?: string; query?: string; prompt?: string; generated?: boolean; variant?: number } | null>; /** Agentes IA activados (preferencia compartida). */ useAgents?: boolean; /** «Acabado profesional para redes» (solo vertical). Ausente = acabado de siempre. */ finishPreset?: 'social_pro' }
 export interface DirectorHealthItem { id: string; label: string; status: 'ok' | 'warn' | 'off'; detail: string; howTo?: string }
 export interface DirectorHealth { items: DirectorHealthItem[]; routes: string[]; summary: string }
 export interface DirectorScript { text: string; source: 'ia' | 'plantilla'; note: string; durationSec?: number }
@@ -369,12 +396,19 @@ export async function directorRetry(cfg: GatewayConfig, jobId: string, input?: D
   return gwFetch<DirectorRun & { ok: boolean }>(cfg, '/v1/director/retry', { method: 'POST', body: JSON.stringify({ jobId, input, attempt }) }, 40000);
 }
 
+/** Inspector de vídeo (0 créditos): nota técnica y, si hay IA con visión, fotogramas. 404/409 si el trabajo no es suyo o aún no terminó. */
+export async function inspectJob(cfg: GatewayConfig, jobId: string): Promise<InspectionReport> {
+  const res = await gwFetch<{ ok: boolean; inspection: InspectionReport }>(cfg, `/v1/agents/inspect/${encodeURIComponent(jobId)}`, { method: 'POST', body: JSON.stringify({}) }, 90000);
+  return res.inspection;
+}
+
 export async function getDirectorHealth(cfg: GatewayConfig): Promise<DirectorHealth> {
   return gwFetch<DirectorHealth & { ok: boolean }>(cfg, '/v1/director/health', { method: 'GET' }, 15000);
 }
 /** Guion a partir de una idea (IA de texto gratuita si está conectada; si no, una plantilla etiquetada). */
-export async function directorScript(cfg: GatewayConfig, idea: string, purpose: string, durationSec?: number): Promise<DirectorScript> {
-  return gwFetch<DirectorScript & { ok: boolean }>(cfg, '/v1/director/script', { method: 'POST', body: JSON.stringify({ idea, purpose, ...(durationSec ? { durationSec } : {}) }) }, 60000);
+export async function directorScript(cfg: GatewayConfig, idea: string, purpose: string, durationSec?: number, opts?: { useRadarFormulas?: boolean }): Promise<DirectorScript> {
+  // useRadarFormulas: el Gateway añade las fórmulas virales ✓ del Radar v9 de esta licencia al prompt del guion.
+  return gwFetch<DirectorScript & { ok: boolean }>(cfg, '/v1/director/script', { method: 'POST', body: JSON.stringify({ idea, purpose, ...(durationSec ? { durationSec } : {}), ...(opts?.useRadarFormulas ? { useRadarFormulas: true } : {}) }) }, 60000);
 }
 /** El Gateway respondió que lo pegado son instrucciones (no texto para leer). Devuelve la idea y la duración detectadas. */
 export function instructionsHint(e: unknown): { idea: string; durationSec?: number; message: string } | null {
@@ -410,4 +444,52 @@ export interface InventoryResponse {
 
 export async function getInventory(cfg: GatewayConfig): Promise<InventoryResponse> {
   return gwFetch<InventoryResponse & { ok: boolean }>(cfg, '/v1/inventory', { method: 'GET' }, 10000);
+}
+
+// ── Catálogo de personajes (PNG que el Gateway dibuja en el vídeo) ────────────────────────────────────────────────
+export interface CharacterCatalogItem { id: string; name: string; mode?: 'auto' | 'pause_side' | 'walk_across' | 'none' }
+export async function listCharacters(cfg: GatewayConfig): Promise<CharacterCatalogItem[]> {
+  const res = await gwFetch<{ ok: boolean; characters?: Array<{ id?: unknown; name?: unknown; mode?: unknown }> }>(cfg, '/api/characters', { method: 'GET' }, 10000);
+  return (res.characters ?? [])
+    .filter((c) => typeof c.id === 'string' && c.id)
+    .map((c) => ({ id: String(c.id), name: String(c.name || c.id), mode: c.mode as CharacterCatalogItem['mode'] }));
+}
+export async function uploadCharacter(cfg: GatewayConfig, body: { name: string; fileName: string; dataUrl: string; mode?: string }): Promise<CharacterCatalogItem> {
+  const res = await gwFetch<{ ok: boolean; character: { id: string; name?: string; mode?: CharacterCatalogItem['mode'] } }>(cfg, '/api/characters', { method: 'POST', body: JSON.stringify(body) }, 30000);
+  return { id: res.character.id, name: res.character.name || body.name, mode: res.character.mode };
+}
+/** URL de la miniatura de un personaje (el Gateway sirve solo PNG del catálogo). */
+export function characterImageUrl(cfg: GatewayConfig, id: string): string {
+  return `${normalizeGatewayBaseUrl(cfg.baseUrl)}/api/characters/${encodeURIComponent(id)}/image`;
+}
+
+// ── Agentes IA en el Modo IA: sugerencias del Director y mezcla del Productor (0 créditos; solo cupo de IA) ─────────────
+export interface AgentSceneStyle { transition?: 'cut' | 'whip' | 'zoom' | 'fade'; motion?: 'zoom_in' | 'zoom_out' | 'pan_right' | 'static'; sfx?: 'boom' | 'whoosh' | 'pop' | 'riser' | 'none'; characterBeat?: 'none' | 'enter' | 'pause_side' | 'walk_across' }
+export interface AgentsMix {
+  voiceProvider?: string; voiceId?: string; voiceRate?: number; subtitleStyle?: string; music?: string; musicVolume?: number;
+  sfxByScene: Array<AgentSceneStyle['sfx']>; audioMix: { loudnessTarget: number; musicDuckDb: number }; source: 'ai' | 'rules';
+}
+export type AgentsSceneMedia = NonNullable<ProduceLocalBody['sceneMedia']>[number];
+export interface AgentsPlanRequest {
+  script: string; visualMood?: string; aspectRatio?: string; sceneMedia?: AgentsSceneMedia[];
+  locked?: { voiceProvider?: string; voiceId?: string; subtitleStyle?: string; music?: string };
+  character?: boolean; useRadarFormulas?: boolean;
+}
+export interface AgentsPlanResponse {
+  ok: true; planId: string; sceneMedia: NonNullable<AgentsSceneMedia>[]; sceneStyle: AgentSceneStyle[]; mix: AgentsMix;
+  agentsRun: { director: 'ai' | 'rules'; producer: 'ai' | 'rules' }; suggested: boolean[];
+}
+
+/** Pide al Director y al Productor IA que sugieran escenas y mezcla. Si falla, el Modo IA sigue como siempre. */
+export async function agentsPlan(cfg: GatewayConfig, req: AgentsPlanRequest): Promise<AgentsPlanResponse> {
+  return gwFetch<AgentsPlanResponse>(cfg, '/v1/agents/plan', { method: 'POST', body: JSON.stringify(req) }, 30000);
+}
+
+
+export interface SystemCheckItemView { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; fix?: string }
+export interface SystemCheckView { items: SystemCheckItemView[]; summary: string; source: 'ai' | 'rules'; checkedAt?: string }
+
+/** «Estado del equipo» (0 créditos). `refresh` salta la caché de 60 s del Gateway. */
+export async function getSystemCheck(cfg: GatewayConfig, refresh = false): Promise<SystemCheckView> {
+  return gwFetch<SystemCheckView & { ok: boolean }>(cfg, `/v1/agents/system-check${refresh ? '?refresh=1' : ''}`, { method: 'GET' }, 45000);
 }

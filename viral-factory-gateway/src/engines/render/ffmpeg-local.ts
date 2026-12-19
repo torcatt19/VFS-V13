@@ -1,3 +1,139 @@
+// VFS_RENDER_POLISH_V2: regla selectiva, PIP contextual y audio limpio respetando duracion total
+export type PipCornerPosition = "top-right" | "bottom-right" | "top-left" | "bottom-left";
+
+export interface ContextualPipOverlay {
+  imagePath: string;
+  startSec: number;
+  durationSec: number;
+  position?: PipCornerPosition;
+  scaleRatio?: number;
+}
+
+export interface ScenePipCandidate {
+  sceneIndex: number;
+  startSec: number;
+  durationSec: number;
+  imagePath?: string;
+  enabled?: boolean;
+  position?: PipCornerPosition;
+}
+
+export function shouldApplyContextualPip(params: {
+  enabled?: boolean;
+  hasImage?: boolean;
+  sceneIndex?: number;
+  everyNScenes?: number;
+}): boolean {
+  if (params.enabled === false || !params.hasImage) return false;
+  if (params.enabled === true) return true;
+  const everyN = Math.max(2, params.everyNScenes ?? 2);
+  const idx = Math.max(0, params.sceneIndex ?? 0);
+  return idx % everyN === 1;
+}
+
+export function evaluateScenePipForRender(input: {
+  enabled?: boolean;
+  imagePath?: string;
+  sceneIndex?: number;
+  startSec?: number;
+  durationSec?: number;
+  position?: PipCornerPosition;
+}): { active: boolean; startSec: number; durationSec: number; position: PipCornerPosition } {
+  const hasImage = Boolean(input.imagePath && input.imagePath.trim().length > 0);
+  const active = shouldApplyContextualPip({
+    enabled: input.enabled,
+    hasImage,
+    sceneIndex: input.sceneIndex,
+    everyNScenes: 2
+  });
+  return {
+    active,
+    startSec: Math.max(0, input.startSec ?? 1.5),
+    durationSec: Math.max(1.2, Math.min(5.0, input.durationSec ?? 3.0)),
+    position: input.position ?? "top-right"
+  };
+}
+
+export function buildContextualPipFilter(
+  baseLabel: string,
+  pipIndex: number,
+  pip: ContextualPipOverlay,
+  outLabel: string
+): { filter: string; nextInputIndex: number } {
+  const ratio = Math.min(0.45, Math.max(0.18, pip.scaleRatio ?? 0.27));
+  const dur = Math.max(1.2, pip.durationSec);
+  const start = Math.max(0, pip.startSec);
+  const end = start + dur;
+  const margin = 28;
+  const posMap: Record<PipCornerPosition, string> = {
+    "top-right": `W-w-${margin}:${margin}`,
+    "bottom-right": `W-w-${margin}:H-h-${margin}`,
+    "top-left": `${margin}:${margin}`,
+    "bottom-left": `${margin}:H-h-${margin}`
+  };
+  const xy = posMap[pip.position ?? "top-right"];
+  const inTag = `[${pipIndex}:v]`;
+  const scaledTag = `[pip_s_${pipIndex}]`;
+  const fadeOutStart = Math.max(0, dur - 0.25).toFixed(2);
+  const filter =
+    `${inTag}scale=iw*${ratio}:-1:flags=lanczos,format=rgba,fade=t=in:st=0:d=0.25:alpha=1,fade=t=out:st=${fadeOutStart}:d=0.25:alpha=1${scaledTag};` +
+    `${baseLabel}${scaledTag}overlay=${xy}:enable='between(t,${start.toFixed(2)},${end.toFixed(2)})'${outLabel}`;
+  return { filter, nextInputIndex: pipIndex + 1 };
+}
+
+export function buildSelectivePipGraph(
+  baseVideoTag: string,
+  candidates: ScenePipCandidate[],
+  startInputIndex: number
+): { filterComplex: string; extraInputs: string[]; finalVideoTag: string; nextInputIndex: number } {
+  const positions: PipCornerPosition[] = ["top-right", "bottom-left", "bottom-right", "top-left"];
+  let currentTag = baseVideoTag;
+  let nextIdx = startInputIndex;
+  let appliedCount = 0;
+  const parts: string[] = [];
+  const extraInputs: string[] = [];
+  for (const c of candidates) {
+    const chosenPos = c.position ?? positions[appliedCount % positions.length];
+    const evalRes = evaluateScenePipForRender({
+      enabled: c.enabled,
+      imagePath: c.imagePath,
+      sceneIndex: c.sceneIndex,
+      startSec: c.startSec,
+      durationSec: c.durationSec,
+      position: chosenPos
+    });
+    if (!evalRes.active || !c.imagePath) continue;
+    const outTag = `[v_pip_${appliedCount}]`;
+    const built = buildContextualPipFilter(
+      currentTag,
+      nextIdx,
+      {
+        imagePath: c.imagePath,
+        startSec: evalRes.startSec,
+        durationSec: evalRes.durationSec,
+        position: evalRes.position,
+        scaleRatio: 0.27
+      },
+      outTag
+    );
+    parts.push(built.filter);
+    extraInputs.push(c.imagePath);
+    currentTag = outTag;
+    nextIdx = built.nextInputIndex;
+    appliedCount += 1;
+  }
+  return {
+    filterComplex: parts.join(";"),
+    extraInputs,
+    finalVideoTag: currentTag,
+    nextInputIndex: nextIdx
+  };
+}
+
+export function buildCleanAudioFilter(audioInputTag = "[0:a]"): string {
+  return `${audioInputTag}loudnorm=I=-16:TP=-1.5:LRA=11[aout]`;
+}
+
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -5,7 +141,11 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { assertSafeBinaryPath } from '../../core/security.js';
 import type { ExportProjectPayload, SubtitleStyleId } from './export-validator.js';
+import { buildCharacterLayerFilters, subtitleBandFor, type CharacterOverlaySpec } from './character-layer.js';
 import { probeMediaWithMediabunny } from './mediabunny-probe.js';
+import { colorGradeFilter } from './free-tools.js';
+import { cutWhooshes, keywordBeats } from './social-beats.js';
+import { montageLimitMs, oneMontageAtATime, retryStalled, runMontage } from './ffmpeg-run.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -298,6 +438,35 @@ function cleanAssText(text: string): string {
  * Builds an Advanced SubStation Alpha (.ass) dynamic viral subtitle file with
  * word-by-word highlight animation (Hormozi yellow pop, Gaming cyan, Cinema lower-third, Minimalist).
  */
+/**
+ * Índices de las palabras que cierran frase o escena. Los tiempos de la voz llegan sin puntuación, así que se emparejan con el
+ * texto narrado (tolerando pequeñas diferencias, p. ej. «2» leído como «dos»).
+ */
+function sentenceEnds(words: string[], narrations: string[]): Set<number> {
+  const norm = (w: string) => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const ends = new Set<number>();
+  words.forEach((w, i) => { if (/[.!?…]["»”')]*$/.test(w)) ends.add(i); });
+  const tokens = narrations.flatMap((text) => {
+    const list = text.split(/\s+/).filter((t) => norm(t));
+    return list.map((t, i) => ({ t: norm(t), end: i === list.length - 1 || /[.!?…]["»”')]*$/.test(t) }));
+  });
+  let k = 0;
+  for (let i = 0; i < words.length && k < tokens.length; i++) {
+    const w = norm(words[i]);
+    let hit = -1;
+    for (let a = 0; a <= 3 && k + a < tokens.length; a++) if (tokens[k + a].t === w) { hit = k + a; break; }
+    if (hit < 0) continue;
+    // Un final de frase saltado (palabra leída de otra forma) se aplica a la palabra anterior.
+    if (hit > k && tokens.slice(k, hit).some((x) => x.end) && i > 0) ends.add(i - 1);
+    if (tokens[hit].end) ends.add(i);
+    k = hit + 1;
+  }
+  return ends;
+}
+
+/** Verde de la palabra clave (ASS usa &HBBGGRR). */
+const KEYWORD_COLOR = '&H0055E07A';
+
 export function buildViralAssSubtitles(params: {
   width: number;
   height: number;
@@ -305,12 +474,35 @@ export function buildViralAssSubtitles(params: {
   scenes: Array<{ durationSec: number; narration: string; caption?: string; hideSubtitles?: boolean }>;
   voiceWords?: Array<{ w: string; start: number; end: number }>;
   ctaText?: string;
+  /** 'social_pro': resaltado palabra a palabra (hormozi), ≤ 3 palabras por línea, en la zona segura de las redes. Ausente = como siempre. */
+  finishPreset?: FinishPreset;
 }): string {
   const isHorizontal = params.width > params.height;
-  const style = params.subtitleStyle || 'hormozi';
+  const social = params.finishPreset === 'social_pro';
+  const style = social ? 'hormozi' : params.subtitleStyle || 'hormozi';
+  // Zona segura: línea base al 70 % del alto (MarginV = 30 %, nunca en el 18 % inferior) y margen derecho ≥ 12 % del ancho (simétrico para seguir centrado).
+  const marginSide = social ? Math.max(56, Math.ceil(params.width * 0.12)) : 56;
 
   // ASS colors use &HAABBGGRR
   const styleCfg = (() => {
+    if (social) {
+      return {
+        font: 'Arial',
+        fontSize: isHorizontal ? 64 : 80,
+        primary: '&H00FFFFFF',
+        accent: '&H0015CCFA', // #FACC15 bright yellow
+        outlineColor: '&H00000000',
+        backColor: '&H90000000',
+        bold: -1,
+        italic: 0,
+        borderStyle: 1,
+        outline: 6,
+        shadow: 3,
+        marginV: Math.round(params.height * 0.3),
+        uppercase: true,
+        chunkSize: 3,
+      };
+    }
     switch (style) {
       case 'hormozi':
         return {
@@ -394,8 +586,8 @@ export function buildViralAssSubtitles(params: {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Main,${styleCfg.font},${styleCfg.fontSize},${styleCfg.primary},${styleCfg.accent},${styleCfg.outlineColor},${styleCfg.backColor},${styleCfg.bold},${styleCfg.italic},0,0,100,100,0,0,${styleCfg.borderStyle},${styleCfg.outline},${styleCfg.shadow},2,56,56,${styleCfg.marginV},1`,
-    `Style: CTA,${styleCfg.font},${isHorizontal ? 38 : 44},&H00181008,&H00181008,&H00EED322,&H00EED322,-1,0,0,0,100,100,0,0,3,12,0,2,60,60,${isHorizontal ? 28 : 135},1`,
+    `Style: Main,${styleCfg.font},${styleCfg.fontSize},${styleCfg.primary},${styleCfg.accent},${styleCfg.outlineColor},${styleCfg.backColor},${styleCfg.bold},${styleCfg.italic},0,0,100,100,0,0,${styleCfg.borderStyle},${styleCfg.outline},${styleCfg.shadow},2,${marginSide},${marginSide},${styleCfg.marginV},1`,
+    `Style: CTA,${styleCfg.font},${isHorizontal ? 38 : 44},&H00181008,&H00181008,&H00EED322,&H00EED322,-1,0,0,0,100,100,0,0,3,12,0,2,${social ? marginSide : 60},${social ? marginSide : 60},${social ? Math.round(params.height * 0.2) : isHorizontal ? 28 : 135},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -412,8 +604,17 @@ export function buildViralAssSubtitles(params: {
             start: Math.max(0, Number(item.start) || 0),
             end: Math.max(0.06, Number(item.end) || 0),
           }))
-          .filter((w) => w.w.length > 0 && w.end > w.start)
+          // Algunas voces marcan palabras cortas con duración cero: con el acabado para redes no se pierden.
+          .filter((w) => w.w.length > 0 && (social || w.end > w.start))
       : [];
+
+  if (social) {
+    // Dos palabras casi simultáneas se pintarían a la vez, una línea encima de otra: cada una empieza al menos 0,08 s después.
+    words.forEach((w, i) => {
+      if (i) w.start = Math.max(w.start, Number((words[i - 1].start + 0.08).toFixed(3)));
+      w.end = Math.max(w.end, w.start + 0.06);
+    });
+  }
 
   let totalDur = 0;
   if (words.length === 0) {
@@ -445,26 +646,51 @@ export function buildViralAssSubtitles(params: {
     totalDur = params.scenes.reduce((acc, s) => acc + Math.max(0.8, Math.min(60, Number(s.durationSec) || 3)), 0);
   }
 
+  // Ancho de referencia para ajustar la letra: con márgenes de zona segura, el ancho útil es ancho − 2·margen.
+  const fitWidth = social ? params.width - (marginSide * 2 - 140) : params.width;
+  // Grupos de palabras: tamaño fijo; con social_pro ≤ 3 palabras Y pocas letras por línea para que la letra grande no se encoja.
+  const chunkRanges: Array<[number, number]> = [];
+  if (social) {
+    const maxChars = isHorizontal ? 24 : 14;
+    const ends = sentenceEnds(words.map((x) => x.w), params.scenes.map((sc) => cleanAssText(sc.narration || sc.caption || '')));
+    let from = 0;
+    while (from < words.length) {
+      let to = from + 1;
+      let chars = words[from].w.length;
+      while (to < words.length && !ends.has(to - 1) && to - from < styleCfg.chunkSize && chars + 1 + words[to].w.length <= maxChars) {
+        chars += 1 + words[to].w.length;
+        to += 1;
+      }
+      chunkRanges.push([from, to]);
+      from = to;
+    }
+  } else {
+    for (let i = 0; i < words.length; i += styleCfg.chunkSize) chunkRanges.push([i, i + styleCfg.chunkSize]);
+  }
+
+  // La palabra clave de cada escena sale en verde y más grande cuando se dice.
+  const keywords = new Set(social ? keywordBeats(words, params.scenes).map((b) => b.wordIndex) : []);
+
   // Group into short rhythmic chunks and emit per-word highlighted Dialogue frames
-  for (let i = 0; i < words.length; i += styleCfg.chunkSize) {
-    const chunk = words.slice(i, i + styleCfg.chunkSize);
+  for (const [i, chunkEnd] of chunkRanges) {
+    const chunk = words.slice(i, chunkEnd);
     if (chunk.length === 0) continue;
 
     if (style === 'cinema' || style === 'minimalist') {
       const textLine = chunk.map((c) => (styleCfg.uppercase ? c.w.toUpperCase() : c.w)).join(' ');
       const start = chunk[0].start;
-      const nextChunkStart = words[i + styleCfg.chunkSize]?.start;
+      const nextChunkStart = words[chunkEnd]?.start;
       const rawEnd = chunk[chunk.length - 1].end + 0.12;
       const cappedEnd = nextChunkStart !== undefined && nextChunkStart > start ? Math.min(rawEnd, nextChunkStart - 0.02) : rawEnd;
       const end = Math.max(start + 0.35, cappedEnd);
-      const fsFit = fitSubtitleFontSize(textLine, styleCfg.fontSize, params.width, styleCfg.bold !== 0);
+      const fsFit = fitSubtitleFontSize(textLine, styleCfg.fontSize, fitWidth, styleCfg.bold !== 0);
       const fsTag = fsFit < styleCfg.fontSize ? `{\\fs${fsFit}}` : '';
       events.push(`Dialogue: 0,${formatAssTimestamp(start)},${formatAssTimestamp(end)},Main,,0,0,0,,${fsTag}${textLine}`);
     } else {
       for (let k = 0; k < chunk.length; k++) {
         const wStart = chunk[k].start;
         // El último palabra del grupo dura hasta +0,12 s, pero sin invadir el grupo siguiente (si no, salen dos líneas apiladas)
-        const nextChunkStart = words[i + styleCfg.chunkSize]?.start;
+        const nextChunkStart = words[chunkEnd]?.start;
         const nextWordStart =
           k + 1 < chunk.length
             ? chunk[k + 1].start
@@ -476,13 +702,14 @@ export function buildViralAssSubtitles(params: {
           .map((item, idx) => {
             const label = styleCfg.uppercase ? item.w.toUpperCase() : item.w;
             if (idx === k) {
-              return `{\\c${styleCfg.accent}\\fscx108\\fscy108}${label}{\\c${styleCfg.primary}\\fscx100\\fscy100}`;
+              const key = keywords.has(i + k);
+              return `{\\c${key ? KEYWORD_COLOR : styleCfg.accent}\\fscx${key ? 114 : 108}\\fscy${key ? 114 : 108}}${label}{\\c${styleCfg.primary}\\fscx100\\fscy100}`;
             }
             return label;
           })
           .join(' ');
         const plain = chunk.map((c) => (styleCfg.uppercase ? c.w.toUpperCase() : c.w)).join(' ');
-        const fsFit2 = fitSubtitleFontSize(plain, styleCfg.fontSize, params.width, styleCfg.bold !== 0);
+        const fsFit2 = fitSubtitleFontSize(plain, styleCfg.fontSize, fitWidth, styleCfg.bold !== 0);
         const fsTag2 = fsFit2 < styleCfg.fontSize ? `{\\fs${fsFit2}}` : '';
         events.push(`Dialogue: 0,${formatAssTimestamp(wStart)},${formatAssTimestamp(wEnd)},Main,,0,0,0,,${fsTag2}${rendered}`);
       }
@@ -652,6 +879,42 @@ export function needsBlurFit(srcWidth: number | undefined, srcHeight: number | u
   return ratio > 1.3 || ratio < 1 / 1.3;
 }
 
+export type FinishPreset = 'social_pro';
+export type Framing = 'native' | 'cover' | 'cover_pan' | 'blur';
+
+/** Factor con que el recorte cover amplía la fuente (1 si se desconocen las medidas). */
+export function coverUpscale(srcW: number | undefined, srcH: number | undefined, W: number, H: number): number {
+  if (!srcW || !srcH || srcW < 2 || srcH < 2) return 1;
+  return Math.max(W / srcW, H / srcH);
+}
+
+/**
+ * Cómo encajar una fuente en el cuadro. Sin preset: exactamente el comportamiento de siempre
+ * ('blur' si needsBlurFit, si no 'native'). Con `social_pro`: llenar el cuadro (cover) y difuminar solo como último recurso
+ * (ampliación > 3,0× o fuente extrema, proporción > 2,6). Salida apaisada con fuente vertical o cuadrada: se mantiene el
+ * comportamiento de siempre (un recorte cover dejaría solo ~31 % del alto de la fuente).
+ */
+export function chooseFraming(
+  srcW: number | undefined,
+  srcH: number | undefined,
+  W: number,
+  H: number,
+  kind: 'image' | 'video',
+  isGif: boolean,
+  preset?: FinishPreset
+): Framing {
+  if (preset !== 'social_pro') return needsBlurFit(srcW, srcH, W, H) ? 'blur' : 'native';
+  if (!srcW || !srcH || srcW < 2 || srcH < 2) return 'cover';
+  const srcRatio = srcW / srcH;
+  if (W > H && srcRatio <= 1) return needsBlurFit(srcW, srcH, W, H) ? 'blur' : 'native';
+  const rel = srcRatio / (W / H);
+  if (rel <= 1.3 && rel >= 1 / 1.3) return 'native';
+  if (srcRatio > 2.6 || srcRatio < 1 / 2.6) return 'blur';
+  if (Math.max(W / srcW, H / srcH) > 3.0) return 'blur';
+  if (kind === 'video' && !isGif && srcRatio > 1 && H > W) return 'cover_pan';
+  return 'cover';
+}
+
 function buildMotionFilter(
   kind: 'image' | 'video',
   isGif: boolean,
@@ -661,30 +924,49 @@ function buildMotionFilter(
   clipDur: number,
   width: number,
   height: number,
-  fps: number
+  fps: number,
+  opts?: { subtleZoom?: boolean; panDir?: 1 | -1; sharpen?: boolean; punch?: boolean }
 ): string {
   const trimTail = `,trim=duration=${clipDur.toFixed(3)},setpts=PTS-STARTPTS`;
+  const even = (n: number) => Math.round(n / 2) * 2;
+  if (opts?.panDir && kind === 'video' && !isGif) {
+    // Deriva lenta de la ventana de recorte: ≤ 30 % del ancho sobrante, de 35 % a 65 % (o al revés), siempre dentro de límites.
+    const d = clipDur.toFixed(3);
+    const sharp = opts.sharpen ? ',unsharp=5:5:0.6:5:5:0.0' : '';
+    const xExpr = opts.panDir > 0 ? `(in_w-out_w)*(0.35+0.3*t/${d})` : `(in_w-out_w)*(0.65-0.3*t/${d})`;
+    const zw = opts.punch ? even(width * PUNCH_ZOOM) : width;
+    const zh = opts.punch ? even(height * PUNCH_ZOOM) : height;
+    return `,scale=${zw}:${zh}:force_original_aspect_ratio=increase,crop=${width}:${height}:x='${xExpr}':y=0${sharp},setsar=1,fps=${fps}${trimTail}`;
+  }
+  const sharpTail = opts?.sharpen ? ',unsharp=5:5:0.6:5:5:0.0' : '';
   if (kind === 'video' || isGif) {
-    return `,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=${fps}${trimTail}`;
+    // Segundo plano de una escena partida (social_pro): mismo medio con un acercamiento claro al centro.
+    const punch = opts?.punch
+      ? `,scale=${even(width * PUNCH_ZOOM)}:${even(height * PUNCH_ZOOM)}:force_original_aspect_ratio=increase,crop=${width}:${height}`
+      : '';
+    return `,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}${sharpTail}${punch},setsar=1,fps=${fps}${trimTail}`;
   }
 
   // Supersample static images to 1.25x before zoompan (>1.16x max zoom) for crisp pans with ~30% faster encoding
   const superW = Math.round(width * 1.25);
   const superH = Math.round(height * 1.25);
-  const baseSuper = `,scale=${superW}:${superH}:force_original_aspect_ratio=increase,crop=${superW}:${superH},setsar=1`;
+  const pz = opts?.punch ? PUNCH_ZOOM : 1;
+  const baseSuper = `,scale=${even(superW * pz)}:${even(superH * pz)}:force_original_aspect_ratio=increase,crop=${superW}:${superH}${sharpTail},setsar=1`;
 
   const effective = motion || (kenBurns ? 'zoom_in' : 'zoom_in');
   const denom = Math.max(1, frames - 1);
+  // Con social_pro el Ken Burns de los fijos es más sutil (1.00 → 1.06); sin preset, los valores de siempre.
+  const sub = opts?.subtleZoom === true;
   if (effective === 'static') {
-    return `${baseSuper},zoompan=z='1+0.18*on/${denom}':x='(iw-iw/zoom)*(0.5+0.15*sin(2*PI*on/${denom}))':y='(ih-ih/zoom)*0.5':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
+    return `${baseSuper},zoompan=z='1+${sub ? '0.06' : '0.18'}*on/${denom}':x='(iw-iw/zoom)*(0.5+0.15*sin(2*PI*on/${denom}))':y='(ih-ih/zoom)*0.5':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
   }
   if (effective === 'zoom_out') {
-    return `${baseSuper},zoompan=z='1.24-0.24*on/${denom}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*(0.45+0.1*on/${denom})':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
+    return `${baseSuper},zoompan=z='${sub ? '1.06-0.06' : '1.24-0.24'}*on/${denom}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*(0.45+0.1*on/${denom})':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
   }
   if (effective === 'pan_right') {
-    return `${baseSuper},zoompan=z='1.18':x='(iw-iw/zoom)*on/${denom}':y='(ih-ih/zoom)*(0.35+0.25*sin(PI*on/${denom}))':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
+    return `${baseSuper},zoompan=z='${sub ? '1.06' : '1.18'}':x='(iw-iw/zoom)*on/${denom}':y='(ih-ih/zoom)*(0.35+0.25*sin(PI*on/${denom}))':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
   }
-  return `${baseSuper},zoompan=z='1+0.24*on/${denom}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*(0.55-0.12*on/${denom})':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
+  return `${baseSuper},zoompan=z='1+${sub ? '0.06' : '0.24'}*on/${denom}':x='(iw-iw/zoom)*0.5':y='(ih-ih/zoom)*(0.55-0.12*on/${denom})':d=${frames}:s=${width}x${height}:fps=${fps}${trimTail}`;
 }
 
 const XFADE_CYCLE = ['fade', 'wipeleft', 'smoothleft', 'slideup', 'dissolve'] as const;
@@ -706,6 +988,61 @@ function resolveXfadeTransition(requested: string | undefined, idx: number): str
     default:
       return XFADE_CYCLE[idx % XFADE_CYCLE.length];
   }
+}
+
+/** Con `social_pro`: cortes rápidos y limpios. cut → fundido muy corto, whip → barrido, zoom → zoom, fade → fundido ≤ 0,2 s. */
+const SOCIAL_XFADE_CYCLE = ['fadefast', 'smoothleft', 'zoomin'] as const;
+export const SOCIAL_XFADE_SEC = 0.18;
+function resolveSocialXfadeTransition(requested: string | undefined, idx: number): string {
+  switch (requested) {
+    case 'cut':
+      return 'fadefast';
+    case 'whip':
+      return 'smoothleft';
+    case 'zoom':
+      return 'zoomin';
+    case 'fade':
+      return 'fade';
+    default:
+      return SOCIAL_XFADE_CYCLE[idx % SOCIAL_XFADE_CYCLE.length];
+  }
+}
+
+/** Ningún plano de `social_pro` dura más que esto; los del arranque (escena 1), menos. */
+export const SOCIAL_MAX_SHOT_SEC = 2.8;
+export const SOCIAL_HOOK_SHOT_SEC = 2.2;
+/** Acercamiento de los planos alternos: con menos no se percibe el corte. */
+const PUNCH_ZOOM = 1.22;
+
+/**
+ * Ritmo de `social_pro`: toda escena de más de 2,8 s (2,2 s la primera) se parte en ceil(dur/máximo) planos del mismo medio, alternando plano general y acercamiento, con corte en seco.
+ * Solo cambia lo visual: la duración total, la voz y los subtítulos no se mueven.
+ */
+export function planSocialShots<T extends { durationSec: number; continuous?: boolean; transition?: 'cut' | 'whip' | 'zoom' | 'fade' }>(
+  items: T[]
+): Array<T & { shotB?: boolean; punch?: boolean; seekSec?: number }> {
+  const out: Array<T & { shotB?: boolean; punch?: boolean; seekSec?: number }> = [];
+  for (const [i, item] of items.entries()) {
+    const max = i === 0 ? SOCIAL_HOOK_SHOT_SEC : SOCIAL_MAX_SHOT_SEC;
+    const dur = Math.max(0.8, Math.min(60, Number(item.durationSec) || 2.5));
+    if (dur <= max || item.continuous) {
+      out.push(item);
+      continue;
+    }
+    const n = Math.ceil(dur / max - 1e-9);
+    const each = Number((dur / n).toFixed(3));
+    let at = 0;
+    for (let k = 0; k < n; k++) {
+      const d = k === n - 1 ? Number((dur - at).toFixed(3)) : each;
+      out.push(k === 0 ? { ...item, durationSec: d } : { ...item, durationSec: d, transition: 'cut', shotB: true, punch: k % 2 === 1, seekSec: Number(at.toFixed(3)) });
+      at += d;
+    }
+  }
+  return out;
+}
+
+function altMotion(m: 'zoom_in' | 'zoom_out' | 'pan_right' | 'static' | undefined): 'zoom_in' | 'zoom_out' {
+  return m === 'zoom_in' || m === undefined ? 'zoom_out' : 'zoom_in';
 }
 
 function watermarkCoords(pos: 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right' | undefined): string {
@@ -736,6 +1073,8 @@ export function buildLocalFfmpegArgs(params: {
     srcHeight?: number;
     /** Duración real del vídeo de entrada (sondeada). Si es algo más corto que la escena, se ralentiza en vez de repetirse. */
     srcDurationSec?: number;
+    /** Toma continua: no se parte en planos. */
+    continuous?: boolean;
   }>;
   audioVoicePath?: string;
   audioMusicPath?: string;
@@ -750,6 +1089,12 @@ export function buildLocalFfmpegArgs(params: {
   progressBar?: boolean;
   fps?: 30 | 60;
   preset?: 'medium' | 'veryfast';
+  /** Personaje(s) PNG con transparencia; se dibujan antes de los subtítulos (ass). */
+  characterOverlays?: CharacterOverlaySpec[];
+  /** Mezcla decidida por el Productor: objetivo de sonoridad de la voz y bajada extra de la música (dB, ≤ 0). */
+  audioMix?: { loudnessTarget?: number; musicDuckDb?: number };
+  /** 'social_pro': encuadre vertical a pantalla completa (cover / cover_pan), difuminado solo como último recurso. Ausente = como siempre. */
+  finishPreset?: FinishPreset;
   outputPath: string;
 }): string[] {
   const width = params.aspectRatio === '16:9' ? 1920 : 1080;
@@ -761,13 +1106,16 @@ export function buildLocalFfmpegArgs(params: {
   const args: string[] = ['-hide_banner', '-nostats', '-loglevel', 'error', '-y'];
   const filters: string[] = [];
 
-  const sceneCount = params.inputFiles.length;
-  const minSceneDur = Math.min(...params.inputFiles.map((f) => Math.max(0.8, Number(f.durationSec) || 2.5)));
-  const xfadeDur = sceneCount > 1 ? Math.min(0.4, Math.max(0.2, minSceneDur * 0.25)) : 0;
+  const social = params.finishPreset === 'social_pro';
+  // social_pro: las escenas largas se parten en 2 planos (solo visual); sin preset, la lista de siempre.
+  const items: Array<(typeof params.inputFiles)[number] & { shotB?: boolean; punch?: boolean; seekSec?: number }> = social ? planSocialShots(params.inputFiles) : params.inputFiles;
+  const sceneCount = items.length;
+  const minSceneDur = Math.min(...items.map((f) => Math.max(0.8, Number(f.durationSec) || 2.5)));
+  const xfadeDur = sceneCount > 1 ? (social ? SOCIAL_XFADE_SEC : Math.min(0.4, Math.max(0.2, minSceneDur * 0.25))) : 0;
 
   let totalVideoDur = 0;
 
-  params.inputFiles.forEach((item, idx) => {
+  items.forEach((item, idx) => {
     const dur = Math.max(0.8, Math.min(60, Number(item.durationSec) || 2.5));
     totalVideoDur += dur;
 
@@ -789,24 +1137,32 @@ export function buildLocalFfmpegArgs(params: {
     const stretch = src >= 0.5 && src < clipDur * 0.97 && clipDur / src <= 2.2 ? clipDur / src + 0.02 : 0;
     if (item.kind !== 'image') {
       if (stretch) args.push('-i', item.filePath);
-      else args.push('-stream_loop', '-1', '-t', clipDur.toFixed(3), '-i', item.filePath);
+      else {
+        // Segundo plano de una escena partida: continúa por donde acabó el primero si el clip da para ello.
+        const seek = item.shotB && Number(item.seekSec) > 0 && Number(item.srcDurationSec) >= Number(item.seekSec) + clipDur + 0.05 ? Number(item.seekSec) : 0;
+        args.push('-stream_loop', '-1', '-t', clipDur.toFixed(3), ...(seek ? ['-ss', seek.toFixed(3)] : []), '-i', item.filePath);
+      }
     }
 
+    const framing = chooseFraming(item.srcWidth, item.srcHeight, width, height, item.kind, isGif, params.finishPreset);
     const motionFilter = (stretch ? `setpts=${stretch.toFixed(4)}*PTS,` : '') + buildMotionFilter(
       item.kind,
       isGif,
-      item.motion,
+      item.punch ? altMotion(item.motion) : item.motion,
       item.kenBurns,
       clipFrames,
       clipDur,
       width,
       height,
-      fps
+      fps,
+      params.finishPreset === 'social_pro'
+        ? { subtleZoom: true, ...(framing !== 'blur' && coverUpscale(item.srcWidth, item.srcHeight, width, height) > 1.8 ? { sharpen: true } : {}), ...(framing === 'cover_pan' ? { panDir: (idx % 2 === 0 ? 1 : -1) as 1 | -1 } : {}), ...(item.punch ? { punch: true } : {}) }
+        : undefined
     ).replace(/^,+/, '');
 
     // Otra orientación que el vídeo: la imagen entera sobre una copia difuminada de sí misma (sin recortes feos).
     let sceneInput = `[${idx}:v]`;
-    if (needsBlurFit(item.srcWidth, item.srcHeight, width, height)) {
+    if (framing === 'blur') {
       const isStill = item.kind === 'image' && !isGif;
       const cw = isStill ? Math.round(width * 1.25) : width;
       const ch = isStill ? Math.round(height * 1.25) : height;
@@ -832,10 +1188,10 @@ export function buildLocalFfmpegArgs(params: {
   if (sceneCount > 1) {
     let cumDur = 0;
     for (let i = 0; i < sceneCount - 1; i++) {
-      const dur = Math.max(0.8, Math.min(60, Number(params.inputFiles[i].durationSec) || 2.5));
+      const dur = Math.max(0.8, Math.min(60, Number(items[i].durationSec) || 2.5));
       cumDur += dur;
       const offset = Math.max(0.1, cumDur);
-      const trans = resolveXfadeTransition(params.inputFiles[i + 1].transition, i);
+      const trans = social ? resolveSocialXfadeTransition(items[i + 1].transition, i) : resolveXfadeTransition(items[i + 1].transition, i);
       const nextLabel = i === sceneCount - 2 ? '[vxf]' : `[xf${i}]`;
       filters.push(
         `${lastVideoLabel}[v${i + 1}]xfade=transition=${trans}:duration=${xfadeDur.toFixed(3)}:offset=${offset.toFixed(3)}${nextLabel}`
@@ -843,6 +1199,31 @@ export function buildLocalFfmpegArgs(params: {
       lastVideoLabel = nextLabel;
     }
   }
+
+  // Un color común para clips, fotos y dibujos; antes del personaje y los subtítulos, que conservan el suyo.
+  const grade = social ? colorGradeFilter() : '';
+  if (grade) {
+    filters.push(`${lastVideoLabel}${grade},format=yuv420p[graded]`);
+    lastVideoLabel = '[graded]';
+  }
+
+  // Personaje: sus PNG van al final de las entradas (los índices de audio/SFX no se mueven) y se dibuja antes de ass=.
+  const characterOverlays = Array.isArray(params.characterOverlays) ? params.characterOverlays : [];
+  const audioInputCount =
+    (params.audioVoicePath ? 1 : 0) +
+    (params.audioMusicPath ? 1 : 0) +
+    (Array.isArray(params.sfxEvents) ? Math.min(20, params.sfxEvents.length) : 0);
+  const characterLayer = buildCharacterLayerFilters({
+    overlays: characterOverlays,
+    baseLabel: lastVideoLabel,
+    firstInputIndex: sceneCount + audioInputCount,
+    width,
+    height,
+    subtitleBand: subtitleBandFor(width, height, params.finishPreset),
+    grounded: social,
+  });
+  filters.push(...characterLayer.filters);
+  lastVideoLabel = characterLayer.outLabel;
 
   const finalVideoFilters: string[] = [];
   if (params.assFilePath) {
@@ -862,12 +1243,16 @@ export function buildLocalFfmpegArgs(params: {
   } else {
     filters.push(`${lastVideoLabel}${finalVideoFilters.join(',')}[vout]`);
   }
-  let nextInputIdx = params.inputFiles.length;
+  let nextInputIdx = items.length;
   const audioLabels: string[] = [];
   const hasVoice = Boolean(params.audioVoicePath);
   const hasMusic = Boolean(params.audioMusicPath);
 
   const audioFmt = 'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
+  // social_pro: voz a −14 LUFS / TP −1 y música 6 dB más baja por defecto (la mezcla de la petición manda).
+  const voiceLufs = typeof params.audioMix?.loudnessTarget === 'number' && Number.isFinite(params.audioMix.loudnessTarget) ? params.audioMix.loudnessTarget : social ? -14 : -16;
+  const voiceTp = social ? '-1' : '-1.5';
+  const duckDb = typeof params.audioMix?.musicDuckDb === 'number' && Number.isFinite(params.audioMix.musicDuckDb) ? (social ? Math.min(-6, params.audioMix.musicDuckDb) : Math.min(0, params.audioMix.musicDuckDb)) : social ? -6 : 0;
   // P-36: `loudnorm` sobre silencio digital puro devuelve NaN/Inf y el codificador AAC aborta. Se mezcla un ruido
   // de −94 dBFS (inaudible) antes de normalizar, de modo que una pista muda ya no rompe la exportación.
   const guarded = (idx: number, out: string): string =>
@@ -877,11 +1262,11 @@ export function buildLocalFfmpegArgs(params: {
     const vIdx = nextInputIdx++;
     if (hasMusic) {
       filters.push(
-        `${guarded(vIdx, 'v')},highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=11,${audioFmt},apad,asplit=2[va][va_sc]`
+        `${guarded(vIdx, 'v')},highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=120,loudnorm=I=${voiceLufs}:TP=${voiceTp}:LRA=11,${audioFmt},apad,asplit=2[va][va_sc]`
       );
     } else {
       filters.push(
-        `${guarded(vIdx, 'v')},highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=11,${audioFmt},apad[va]`
+        `${guarded(vIdx, 'v')},highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=10:release=120,loudnorm=I=${voiceLufs}:TP=${voiceTp}:LRA=11,${audioFmt},apad[va]`
       );
     }
     audioLabels.push('[va]');
@@ -893,7 +1278,7 @@ export function buildLocalFfmpegArgs(params: {
     if (hasVoice) {
       // La música se normaliza ANTES (antes quedaba ~26 dB bajo la voz: inaudible). Cama a ≈ −26 LUFS
       // (voz a −16), ajustable con musicVolume (0,16 = valor por defecto), y se baja más mientras habla la voz.
-      const bedLufs = Math.max(-40, Math.min(-18, -26 + 20 * Math.log10(Math.max(0.04, Math.min(0.5, params.musicVolume)) / 0.16)));
+      const bedLufs = Math.max(-40, Math.min(-18, -26 + 20 * Math.log10(Math.max(0.04, Math.min(0.5, params.musicVolume)) / 0.16) + duckDb));
       filters.push(
         `${guarded(mIdx, 'm')},loudnorm=I=${bedLufs.toFixed(1)}:TP=-3:LRA=7,${audioFmt}[ma_raw];[ma_raw][va_sc]sidechaincompress=threshold=0.025:ratio=4:attack=35:release=300,${audioFmt}[ma]`
       );
@@ -901,7 +1286,7 @@ export function buildLocalFfmpegArgs(params: {
       // Sin voz la música ES el audio: se normaliza a un nivel de reproducción real (antes salía a ≈ −32 LUFS,
       // casi inaudible en el móvil). musicVolume 0,16 (defecto) → ≈ −20 LUFS; 0,4 → ≈ −12 LUFS.
       const vol = Math.max(0.08, Math.min(0.4, params.musicVolume));
-      const musicLufs = Math.max(-30, Math.min(-11, -12 + 20 * Math.log10(vol / 0.4)));
+      const musicLufs = Math.max(-30, Math.min(-11, -12 + 20 * Math.log10(vol / 0.4) + duckDb));
       filters.push(`${guarded(mIdx, 'm')},loudnorm=I=${musicLufs.toFixed(1)}:TP=-1.5:LRA=7,${audioFmt}[ma]`);
     }
     audioLabels.push('[ma]');
@@ -919,16 +1304,23 @@ export function buildLocalFfmpegArgs(params: {
     audioLabels.push(`[sfx${sIdx}]`);
   });
 
+  // social_pro: fundido de entrada de 0,3 s y de salida de 0,6 s sobre la mezcla final.
+  // social_pro: el programa tiene sonoridad fija de plataforma (−14 LUFS, TP −1) sea cual sea audioMix (que solo da forma a la voz).
+  // Va tras atrim: la voz lleva apad (infinita) y loudnorm no puede medir una señal sin fin.
+  const programNorm = social ? `,loudnorm=I=-14:TP=-1:LRA=11,${audioFmt},alimiter=limit=0.89` : '';
+  const audioFades = social ? `,afade=t=in:st=0:d=0.3,afade=t=out:st=${Math.max(0, clampedTotalDur - 0.6).toFixed(2)}:d=0.6` : '';
   let audioMap: string | null = null;
   if (audioLabels.length === 1) {
-    filters.push(`${audioLabels[0]}atrim=0:${clampedTotalDur.toFixed(2)}[aout]`);
+    filters.push(`${audioLabels[0]}atrim=0:${clampedTotalDur.toFixed(2)}${programNorm}${audioFades}[aout]`);
     audioMap = '[aout]';
   } else if (audioLabels.length > 1) {
     filters.push(
-      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:dropout_transition=2:normalize=0,alimiter=limit=0.95,atrim=0:${clampedTotalDur.toFixed(2)}[aout]`
+      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:dropout_transition=2:normalize=0,alimiter=limit=0.95,atrim=0:${clampedTotalDur.toFixed(2)}${programNorm}${audioFades}[aout]`
     );
     audioMap = '[aout]';
   }
+
+  for (const png of characterLayer.inputs) args.push('-loop', '1', '-i', png);
 
   args.push('-filter_complex', filters.join(';'));
   args.push('-map', '[vout]');
@@ -952,6 +1344,39 @@ export function buildLocalFfmpegArgs(params: {
   );
 
   return args;
+}
+
+/** Objetivo de sonoridad del programa en redes (LUFS). */
+const SOCIAL_LUFS = -14;
+
+/** Ganancia que falta para llegar al objetivo; undefined si la medida no sirve o ya está a menos de 0,5 dB. */
+export function loudnessCorrection(ebur128Log: string, target = SOCIAL_LUFS): number | undefined {
+  const summary = ebur128Log.slice(Math.max(0, ebur128Log.lastIndexOf('Summary:')));
+  const m = summary.match(/I:\s*(-?\d+(?:\.\d+)?) LUFS/);
+  const lufs = m ? Number(m[1]) : NaN;
+  if (!Number.isFinite(lufs) || lufs < -50) return undefined; // silencio
+  const gain = target - lufs;
+  return Math.abs(gain) < 0.5 ? undefined : Math.max(-12, Math.min(12, gain));
+}
+
+/** loudnorm en una pasada se desvía 1-2 dB en vídeos cortos: se mide el resultado y se corrige solo el audio (el vídeo se copia). */
+async function correctProgramLoudness(ffmpegBin: string, file: string, workDir: string): Promise<void> {
+  const bin = assertSafeBinaryPath(ffmpegBin);
+  const { stderr } = await execFileAsync(bin, ['-hide_banner', '-nostdin', '-nostats', '-i', file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { shell: false, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
+  const gain = loudnessCorrection(String(stderr));
+  if (gain === undefined) return;
+  const fixed = resolveSafeFile(workDir, 'loudness-fixed.mp4');
+  await runFfmpegProcess(bin, ['-y', '-nostdin', '-i', file, '-map', '0', '-c', 'copy', '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.89:level=disabled`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', fixed], 120_000, workDir);
+  // El vídeo se copia tal cual, así que el tamaño debe ser parecido; si no, algo falló y se deja el original.
+  if (fs.statSync(fixed).size < fs.statSync(file).size * 0.5) return;
+  // Copia aparte y cambio de nombre: un disco lleno a media copia nunca estropea el MP4 ya terminado.
+  const swap = `${file}.tmp`;
+  try {
+    fs.copyFileSync(fixed, swap);
+    fs.renameSync(swap, file);
+  } finally {
+    fs.rmSync(swap, { force: true });
+  }
 }
 
 export async function runLocalFfmpegRender(params: {
@@ -988,6 +1413,7 @@ export async function runLocalFfmpegRender(params: {
       srcWidth?: number;
       srcHeight?: number;
       srcDurationSec?: number;
+      continuous?: boolean;
     }> = [];
     const sfxEvents: SfxTimelineEvent[] = [];
     let timelineCursorSec = 0;
@@ -1014,6 +1440,7 @@ export async function runLocalFfmpegRender(params: {
         isGif,
         durationSec: s.durationSec,
         kenBurns: s.kenBurns !== false,
+        ...(s.continuous === true && effectiveKind === 'video' ? { continuous: true } : {}),
         motion: s.motion,
         transition: s.transition,
         caption: (s.screenText || s.narration || '').slice(0, 90),
@@ -1044,6 +1471,16 @@ export async function runLocalFfmpegRender(params: {
 
       timelineCursorSec += Math.max(0.8, Math.min(60, Number(s.durationSec) || 2.5));
       params.onProgress(16 + Math.round(((i + 1) / params.project.scenes.length) * 34));
+    }
+    if (params.project.finishPreset === 'social_pro') {
+      // Barrido suave en los cortes que el Productor dejó sin efecto.
+      const durations = params.project.scenes.map((x) => ({ durationSec: Math.max(0.8, Math.min(60, Number(x.durationSec) || 2.5)) }));
+      const cuts = cutWhooshes(durations, sfxEvents.map((x) => x.startMs));
+      if (cuts.length) {
+        const wavPath = resolveSafeFile(workDir, 'sfx_cut.wav');
+        synthesizeSfxWav('whoosh', wavPath);
+        for (const startMs of cuts) sfxEvents.push({ filePath: wavPath, startMs, volume: 0.22 });
+      }
     }
 
     let audioVoicePath: string | undefined;
@@ -1089,6 +1526,7 @@ export async function runLocalFfmpegRender(params: {
       })),
       voiceWords: params.project.voiceWords,
       ctaText: params.project.ctaText,
+      ...(params.project.finishPreset === 'social_pro' ? { finishPreset: 'social_pro' as const } : {}),
     });
     const assFilePath = resolveSafeFile(workDir, 'subtitles.ass');
     fs.writeFileSync(assFilePath, assText, 'utf-8');
@@ -1106,13 +1544,31 @@ export async function runLocalFfmpegRender(params: {
       watermarkHandle: params.watermarkHandle,
       watermarkPosition: params.project.watermarkPosition,
       progressBar: params.project.progressBar === true,
+      audioMix: params.project.audioMix,
+      ...(params.project.finishPreset === 'social_pro' ? { finishPreset: 'social_pro' as const } : {}),
+      characterOverlays: (params.project.characterOverlays || []).filter((o) => {
+        try {
+          return Boolean(o && o.assetPath) && fs.existsSync(o.assetPath);
+        } catch {
+          return false;
+        }
+      }),
       fps: params.project.fps,
       preset: params.project.preset,
       outputPath: outputFile,
     });
 
     params.onProgress(60);
-    await runFfmpegProcess(params.ffmpegBin, args, 360_000, workDir);
+    const videoSec = inputFiles.reduce((acc, x) => acc + Math.max(0.8, Number(x.durationSec) || 2.5), 0);
+    await oneMontageAtATime(() => retryStalled(() => runMontage({
+      bin: assertSafeBinaryPath(params.ffmpegBin), args, cwd: workDir, videoSec, limitMs: montageLimitMs(videoSec),
+      onProgress: (r) => params.onProgress(60 + Math.round(r * 33)),
+    })));
+
+    if (params.project.finishPreset === 'social_pro') {
+      // Nunca tumba el render: si falla, queda el MP4 ya exportado.
+      await correctProgramLoudness(params.ffmpegBin, outputFile, workDir).catch(() => undefined);
+    }
 
     params.onProgress(95);
     const stat = fs.statSync(outputFile);
@@ -1125,3 +1581,8 @@ export async function runLocalFfmpegRender(params: {
     }
   }
 }
+
+
+
+
+

@@ -24,6 +24,7 @@ import {
   normalizeLicenseToken,
   pollRenderJob,
   produceAutoM4,
+  fetchProducedScenes,
   saveGatewayConfig,
   searchMediaM3,
   startStudioExportJob,
@@ -63,6 +64,11 @@ import {
   formatTimecode,
   validateProjectForExport,
 } from './studio/validators.ts';
+import { useRadarV9 } from './hooks/useRadarV9.ts';
+import { ControlRoom } from './components/agents/ControlRoom.tsx';
+import { directorRetry, inspectJob } from './studio/enginesClient.ts';
+import { loadSharedCreatePrefs } from './studio/sharedCreatePrefs.ts';
+import { skeletonFromReference, withFormulaBlock } from './studio/radarV9Client.ts';
 
 const INITIAL_ENGINE_STATUS: EngineStatusMap = {
   online: false,
@@ -124,6 +130,37 @@ export default function App() {
     deleteProject,
     syncFromGateway,
   } = useProjectLibrary(gatewayConfig, engineStatus.online);
+
+  // Radar y ADN Viral (v9): referencias ✓ aprendidas en la extensión, compartidas vía Gateway :8787.
+  const radarV9 = useRadarV9(gatewayConfig);
+
+  /** Proyecto con las fórmulas del Radar aplicadas para "2. Cerebro" (concepto/guion) y "3. Fábrica 0" (producción). */
+  function projectWithRadarFormulas(base: typeof project): typeof project {
+    const block = radarV9.effectivePromptBlock;
+    if (!block) return base;
+    const firstRef = radarV9.activeRefs[0];
+    // Solo para esta petición (no se guarda en el proyecto): si no hay esqueleto propio, se usa el de la 1.ª referencia ✓.
+    const radar = base.radar
+      ? base.radar.viralSkeleton || !firstRef
+        ? base.radar
+        : { ...base.radar, viralSkeleton: skeletonFromReference(firstRef) }
+      : firstRef
+        ? {
+            url: firstRef.url,
+            kind: 'video' as const,
+            title: firstRef.caption.slice(0, 140),
+            author: firstRef.author,
+            sourceDurationSec: firstRef.durationSec,
+            hookFormula: firstRef.dna?.structure || '',
+            avgCutSec: Number(firstRef.dna?.cutPaceSec) || 2.5,
+            transcriptExcerpt: firstRef.dna?.transcript?.slice(0, 600) || undefined,
+            viralSkeleton: skeletonFromReference(firstRef),
+            suggestedAngles: [],
+            peakMoments: [],
+          }
+        : base.radar;
+    return { ...base, radar, aiInstruction: withFormulaBlock(base.aiInstruction, block) };
+  }
 
   const [editorMode, setEditorMode] = useState<EditorMode>(() => loadSavedEditorMode());
   const [activeStep, setActiveStep] = useState<StudioStep>(2);
@@ -429,7 +466,7 @@ export default function App() {
   async function handleGenerateConceptPipeline(advanceToStep2 = false) {
     setBusyAction('script');
     try {
-      const result = await generateConceptAndScenesPipeline(gatewayConfig, project);
+      const result = await generateConceptAndScenesPipeline(gatewayConfig, projectWithRadarFormulas(project));
       setProject((prev) => ({
         ...prev,
         title: result.conceptTitle || prev.title,
@@ -522,9 +559,14 @@ export default function App() {
       return;
     }
 
-    for (let attempt = 0; attempt < 90; attempt++) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const st = await pollRenderJob(gatewayConfig, jobId);
+    // El Gateway corta solo lo que se queda parado, así que aquí se espera a que termine (hasta 70 min). Un corte de red breve no cuenta.
+    const giveUpAt = Date.now() + 70 * 60_000;
+    let misses = 0;
+    for (let attempt = 0; Date.now() < giveUpAt; attempt++) {
+      await new Promise((r) => setTimeout(r, attempt < 60 ? 1500 : 3000));
+      const st = await pollRenderJob(gatewayConfig, jobId).catch((err: unknown) => { if (++misses >= 8) throw err; return null; });
+      if (!st) continue;
+      misses = 0;
       if (st.status === 'completed') {
         const finalUrl = st.downloadUrl?.startsWith('http')
           ? st.downloadUrl
@@ -558,6 +600,36 @@ export default function App() {
     });
   }
 
+  /** Sigue un vídeo hecho por el equipo de agentes: si falla, prueba la ruta de respaldo; al terminar, el Inspector lo revisa y corrige una vez. */
+  async function followTeamProduction(firstJobId: string, firstAttempt: number): Promise<{ jobId: string; note: string }> {
+    let jobId = firstJobId;
+    let attempt = firstAttempt;
+    for (;;) {
+      try {
+        await pollExportToFinalUrl(jobId);
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/cancel|detenido/i.test(msg)) throw err;
+        const next = await directorRetry(gatewayConfig, jobId, undefined, attempt).catch(() => null);
+        if (!next) throw err;
+        jobId = next.jobId; attempt = next.attempt;
+      }
+    }
+    const report = await inspectJob(gatewayConfig, jobId).catch(() => null);
+    if (!report) return { jobId, note: 'El Inspector no estaba disponible.' };
+    const fixable = !report.passed && report.issues.some((i) => i.fix !== 'none');
+    if (!fixable || !loadSharedCreatePrefs().autoFix) return { jobId, note: report.passed ? 'El Inspector lo dio por bueno.' : 'El Inspector encontró avisos: míralos en la Sala de control.' };
+    try {
+      const fixed = await directorRetry(gatewayConfig, jobId, undefined, attempt);
+      await pollExportToFinalUrl(fixed.jobId);
+      return { jobId: fixed.jobId, note: 'El Inspector corrigió las escenas con problemas.' };
+    } catch {
+      await pollExportToFinalUrl(jobId); // la corrección no salió: se queda el vídeo que ya estaba terminado
+      return { jobId, note: 'El Inspector no pudo corregirlo: te queda la primera versión.' };
+    }
+  }
+
   async function handleProduceAutoVideo() {
     setBusyAction('produce_auto');
     setActiveStep(5);
@@ -567,7 +639,29 @@ export default function App() {
       statusText: 'Orquestando M2 (guion) → M3 (B-roll) → Voz TTS → FFmpeg 9.1...',
     });
     try {
-      const produced = await produceAutoM4(gatewayConfig, project);
+      const produced = await produceAutoM4(gatewayConfig, projectWithRadarFormulas(project));
+      if (produced.byAgents) {
+        setExportProgress({ active: true, jobId: produced.jobId, percent: 15, statusText: 'El equipo de agentes está produciendo tu vídeo…' });
+        const done = await followTeamProduction(produced.jobId, produced.byAgents.attempt);
+        // El vídeo ya está: si no se pueden traer sus escenas al editor, no es un fallo de producción.
+        const tl = await fetchProducedScenes(gatewayConfig, done.jobId).catch(() => null);
+        if (tl?.scenes.length) {
+          setProject((prev) => ({
+            ...prev,
+            title: produced.conceptTitle || prev.title,
+            ctaScreenText: produced.ctaScreenText || prev.ctaScreenText,
+            scriptSource: 'm2',
+            scenes: tl.scenes,
+            audio: tl.voiceAudioUrl
+              ? { ...prev.audio, voiceAudioUrl: tl.voiceAudioUrl, voicePreviewUrl: tl.voiceAudioUrl.startsWith('http') ? tl.voiceAudioUrl : `${gatewayConfig.baseUrl}${tl.voiceAudioUrl}`, voiceDurationSec: tl.totalDurationSec }
+              : prev.audio,
+          }));
+          setActiveSceneId(tl.scenes[0].id);
+          setCurrentTimeSec(0);
+        }
+        showNotice(`Vídeo listo, hecho por el equipo de agentes. ${done.note}`);
+        return;
+      }
       const previewVoiceUrl = produced.voiceAudioUrl
         ? produced.voiceAudioUrl.startsWith('http')
           ? produced.voiceAudioUrl
@@ -1236,6 +1330,7 @@ export default function App() {
           if (action) void action.run();
         }}
       />
+      <ControlRoom />
     </div>
   );
 }

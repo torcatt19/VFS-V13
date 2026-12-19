@@ -1,8 +1,9 @@
-import type { RouteDeps } from '../../routes/types.js';
+﻿import type { RouteDeps } from '../../routes/types.js';
 import { CloudflareTextGenerator } from '../render/text-gen-cloudflare.js';
 import { STRATEGIES, VOICE_IDS, type Brief, type DirectorInput } from '../render/director.js';
 import type { LadderCapabilities, SceneMediaSpec } from '../render/scene-media.js';
 import { agentsEnabled, createAgentLlm } from './agent-llm.js';
+import { createMosaic } from './media-probe.js';
 import { activityBus } from './activity-bus.js';
 import { directorPlanToBody, runDirectorAgent, type DirectorPlanV2 } from './director-agent.js';
 import { runProducerAgent, type LockedMix, type ProductionMix } from './producer-agent.js';
@@ -16,7 +17,7 @@ export function getAgentLlm(deps: RouteDeps, textGen?: CloudflareTextGenerator |
   if (override) return override;
   let llm = cache.get(deps.ctx);
   if (!llm) {
-    llm = createAgentLlm({ textGen: (textGen === undefined ? CloudflareTextGenerator.fromConfig(deps.ctx.config.cloudflareAi) : textGen) ?? undefined, router: deps.ctx.aiEngine });
+    llm = createAgentLlm({ textGen: (textGen === undefined ? CloudflareTextGenerator.fromConfig(deps.ctx.config.cloudflareAi) : textGen) ?? undefined, router: deps.ctx.aiEngine, mosaic: createMosaic(deps.ctx.config.ffmpegBin) });
     cache.set(deps.ctx, llm);
   }
   return llm;
@@ -41,7 +42,7 @@ const VOICE_PROVIDERS = ['auto', 'edge_tts', 'local_windows', 'gemini', 'openai'
 /** Clave de las rutas que permite este intento: si cambia, un plan guardado ya no sirve. */
 export function routeKeyFor(rawCaps: LadderCapabilities, attempt: number): string {
   const s = STRATEGIES[Math.min(Math.max(Math.floor(attempt) || 1, 1), STRATEGIES.length) - 1];
-  return [rawCaps.aiVideo && s.useAi, rawCaps.aiImage && s.useAi, rawCaps.stock && s.useStock].map((b) => (b ? 1 : 0)).join('');
+  return [rawCaps.aiVideo && s.useAi, rawCaps.aiImage && s.useAi, rawCaps.stock && s.useStock].map((b) => (b ? 1 : 0)).join('') + (rawCaps.blender ? 'B' : '');
 }
 
 /** Lo que la persona fijó explícitamente (el Productor no puede cambiarlo). */
@@ -122,13 +123,13 @@ export async function runAgents(a: {
   if (!plan && !textOnly) {
     say({ licenseId, agent: 'director', stage: 'director', state: 'working', text: 'Planificando cada escena' });
     try {
-      plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), caps: rawCaps, attempt, radarBlock: a.radarBlock, character: !!input.character, trace: trace('director') });
+      plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), caps: rawCaps, attempt, radarBlock: a.radarBlock, direction: input.studio?.direction, character: !!input.character, trace: trace('director') });
     } catch { plan = null; }
     if (plan && plan.scenes.length !== n) plan = null;
   }
   if (plan) {
     agentsRun.director = 'ai';
-    const planned = directorPlanToBody(plan, { sceneMedia: body.sceneMedia as SceneMediaSpec[] });
+    const planned = directorPlanToBody(plan, { sceneMedia: body.sceneMedia as SceneMediaSpec[] }, brief.sceneTexts);
     const overrides = Array.isArray(input.sceneOverrides) && input.sceneOverrides.length === n ? input.sceneOverrides : undefined;
     const sceneMedia = planned.sceneMedia.map((m, i) => (overrides?.[i] ? { ...overrides[i] } : m)) as Body['sceneMedia'];
     body = { ...body, sceneMedia, sceneStyle: planned.sceneStyle };
@@ -157,3 +158,4 @@ export async function runAgents(a: {
   say({ licenseId, stage: 'producer', state: 'done', text: `agentsRun: director=${agentsRun.director}, producer=${agentsRun.producer}` });
   return { body: body as Brief['body'], plan, routeKey, agentsRun, notes, mix };
 }
+

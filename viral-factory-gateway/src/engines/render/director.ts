@@ -31,7 +31,7 @@ export const PURPOSES: Purpose[] = [
   { id: 'viral', label: 'Vídeo viral para redes', hint: 'Corto, directo y con gancho en el primer segundo.', mood: 'auto', subtitleStyle: 'hormozi', defaultPlatform: 'vertical', cta: 'Sígueme para más', example: 'Nadie te dice esto sobre crecer en redes. La constancia vence al talento cada semana. Publica una idea clara, no diez confusas. Hoy es el día: publica tu primer vídeo.' },
   { id: 'venta', label: 'Anuncio o vender algo', hint: 'Muestra el problema, la solución y qué hacer ahora.', mood: 'clean_bright', subtitleStyle: 'hormozi', defaultPlatform: 'vertical', cta: 'Escríbenos hoy', example: 'Estás perdiendo clientes cada día por no responder a tiempo. Nuestro sistema contesta por ti en segundos. Sin instalar nada y sin contratos. Pruébalo hoy y mira la diferencia.' },
   { id: 'educar', label: 'Explicar o enseñar', hint: 'Claro y ordenado, para que se entienda a la primera.', mood: 'clean_bright', subtitleStyle: 'minimalist', defaultPlatform: 'horizontal', cta: 'Guarda este vídeo', example: 'Cómo funciona un algoritmo de recomendación. Primero recoge lo que ves y lo que te gusta. Después compara tus gustos con los de otras personas. Por último te muestra lo que probablemente te interese.' },
-  { id: 'historia', label: 'Historia o motivación', hint: 'Emocional, con inicio, tensión y cierre.', mood: 'cinematic', subtitleStyle: 'cinema', defaultPlatform: 'vertical', cta: 'Comparte si te sirvió', example: 'Hace un año nadie veía mis vídeos. Seguí publicando aunque me dolía. Un día uno de ellos llegó a miles de personas. No fue suerte: fue no rendirme cuando nadie miraba.' },
+  { id: 'historia', label: 'Historia o motivación', hint: 'Emocional, con inicio, tensión y cierre.', mood: 'cinematic', subtitleStyle: 'cinema', defaultPlatform: 'vertical', cta: 'Sígueme para más historias', example: 'Hace un año nadie veía mis vídeos. Seguí publicando aunque me dolía. Un día uno de ellos llegó a miles de personas. No fue suerte: fue no rendirme cuando nadie miraba.' },
 ];
 
 export const PLATFORMS: Array<{ id: PlatformId; label: string; aspect: '9:16' | '16:9'; hint: string }> = [
@@ -69,6 +69,55 @@ export interface DirectorInput {
   visualMood?: LocalMood | 'auto';
   withMusic?: boolean;
   withVoice?: boolean;
+  /** «Acabado profesional para redes»: se reenvía a produce-local (solo en 9:16). Sin clave = acabado de siempre. */
+  finishPreset?: 'social_pro';
+  /** Lo que la persona fijó en el Modo director: manda sobre lo que elijan el Productor y las reglas. */
+  studio?: StudioChoices;
+}
+
+export interface StudioChoices {
+  voiceProvider?: 'auto' | 'edge_tts' | 'local_windows' | 'gemini' | 'openai' | 'elevenlabs';
+  voiceId?: string; voiceRate?: number; musicAudioUrl?: string; musicVolume?: number;
+  watermarkPosition?: 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
+  /** Dirección visual pedida (ancla de estilo e instrucciones): la lee el Director, nunca se narra. */
+  direction?: string;
+}
+
+const STUDIO_VOICES = ['auto', 'edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'] as const;
+const STUDIO_CORNERS = ['top_left', 'top_right', 'bottom_left', 'bottom_right'] as const;
+
+/** Solo valores válidos; lo raro no viaja. */
+export function parseStudioChoices(raw: unknown): StudioChoices | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const o = raw as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : undefined);
+  const music = str(o.musicAudioUrl, 2000);
+  const out: StudioChoices = {
+    voiceProvider: STUDIO_VOICES.find((v) => v === o.voiceProvider),
+    voiceId: str(o.voiceId, 120),
+    voiceRate: num(o.voiceRate, 0.5, 2),
+    musicAudioUrl: music && /^(music:\/\/|https?:\/\/|\/v1\/media\/uploads\/)/.test(music) ? music : undefined,
+    musicVolume: num(o.musicVolume, 0, 1),
+    watermarkPosition: STUDIO_CORNERS.find((v) => v === o.watermarkPosition),
+    direction: str(o.direction, 500),
+  };
+  const set = Object.entries(out).filter(([, v]) => v !== undefined);
+  return set.length ? (Object.fromEntries(set) as StudioChoices) : undefined;
+}
+
+/** Campos de produce-local que fija la persona. No encienden la voz ni la música que el intento o la preferencia apagaron. */
+export function studioBody(s: StudioChoices | undefined, body: { voiceProvider?: unknown; music?: unknown }): Record<string, unknown> {
+  if (!s) return {};
+  const voice = body.voiceProvider !== 'none', music = body.music !== 'none';
+  return {
+    ...(voice && s.voiceProvider ? { voiceProvider: s.voiceProvider } : {}),
+    ...(voice && s.voiceId ? { voiceId: s.voiceId } : {}),
+    ...(voice && s.voiceRate !== undefined ? { voiceRate: s.voiceRate } : {}),
+    ...(music && s.musicAudioUrl ? { musicAudioUrl: s.musicAudioUrl } : {}),
+    ...(music && s.musicVolume !== undefined ? { musicVolume: s.musicVolume } : {}),
+    ...(s.watermarkPosition ? { watermarkPosition: s.watermarkPosition } : {}),
+  };
 }
 export interface AgentNote { agent: 'guionista' | 'director' | 'productor' | 'calidad'; text: string }
 
@@ -89,11 +138,12 @@ export interface Brief {
     ctaText?: string;
     watermarkHandle?: string;
     progressBar: boolean;
-    sceneMedia: Array<{ kind: SceneMediaSpec['kind']; url?: string; generated?: boolean; query?: string; prompt?: string; variant?: number; camera?: SceneMediaSpec['camera'] } | null>;
+    sceneMedia: Array<SceneMediaSpec | null>;
     /** Rutas que la ESTRATEGIA de este intento permite. La producción no prueba otras aunque el Gateway las tenga
      *  (p. ej. el intento 2 «sin IA» no debe volver a la IA en la escalera de una escena). */
     allowedRoutes: LadderCapabilities;
     character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' };
+    finishPreset?: 'social_pro';
   };
   routes: string[];
   agents: AgentNote[];
@@ -298,6 +348,7 @@ export function buildBrief(input: DirectorInput, rawCaps: LadderCapabilities, at
       progressBar: true,
       sceneMedia,
       ...(input.character ? { character: { id: input.character.id, mode: input.character.mode } } : {}),
+      ...(input.finishPreset === 'social_pro' && platform.aspect === '9:16' ? { finishPreset: 'social_pro' as const } : {}),
       allowedRoutes: { ...caps },
     },
     routes,

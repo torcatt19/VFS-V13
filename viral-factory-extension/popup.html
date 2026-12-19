@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
@@ -42,8 +42,8 @@
       }
 
       body {
-        width: 800px;
-        height: 600px;
+        width: min(860px, 96vw); min-width: 420px;
+        height: min(640px, 92vh); min-height: 460px; overflow: auto;
         display: flex;
         flex-direction: column;
       }
@@ -683,5 +683,10 @@
     </main>
 
     <script src="popup.js"></script>
-  </body>
+  <div data-vfs-character-slot></div>
+<script src="../viral-factory-gateway/vfs-character-ui.js"></script>
+</body>
 </html>
+
+
+<!-- VFS_POPUP_COMFORT_SIZE -->

@@ -29,7 +29,13 @@ export function denylistMatch(text: string | undefined): string | undefined {
   return undefined;
 }
 
-export type StockRejectionReason = 'denylist' | 'relevancia' | 'relleno' | 'descarga';
+/** Material para montar encima (croma, canal alfa): tal cual en un vídeo se ve como un error. */
+const CHROMA = /\b(green|blue) ?screens?\b|\bchroma ?key|\bcroma\b|\bpantallas? (verde|azul)|\balpha channel\b|\bgreenscreen/;
+export function chromaMatch(text: string | undefined): string | undefined {
+  return CHROMA.exec(normalizeVisualTerm(String(text || '')).replace(/[-_]+/g, ' '))?.[0];
+}
+
+export type StockRejectionReason = 'denylist' | 'croma' | 'relevancia' | 'relleno' | 'descarga';
 export interface StockRejection {
   id: string;
   title?: string;
@@ -71,6 +77,8 @@ export function selectStock<T extends StockItemLike>(
     const c = toCandidate(item);
     const hit = denylistMatch(textOf(item, c));
     if (hit) { rej(item, 'denylist', { detail: hit }); return; }
+    const chroma = chromaMatch(textOf(item, c));
+    if (chroma) { rej(item, 'croma', { detail: chroma }); return; }
     const d = scoreCandidateDetailed(c, kw, aspect);
     scored.push({ item, score: d.score, filler: unaskedFillerWords(c, kw).length > 0, idx });
   });

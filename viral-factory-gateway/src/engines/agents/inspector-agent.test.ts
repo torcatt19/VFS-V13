@@ -66,7 +66,7 @@ test('technicalScore: sin banderas y valores buenos -> 100', () => {
 
 test('technicalScore: una mostly_black -> 75; static -10; loudness -10; duración -10; piso 0', () => {
   assert.equal(technicalScore({ clipFlags: [['mostly_black'], []], expectedSec: 6 }).score, 75);
-  assert.equal(technicalScore({ clipFlags: [['low_motion'], []], expectedSec: 6 }).score, 90);
+  assert.equal(technicalScore({ clipFlags: [[], ['low_motion']], expectedSec: 6 }).score, 90);
   const loud = technicalScore({ clipFlags: [], lufs: -9, expectedSec: 6 });
   assert.equal(loud.score, 90);
   assert.equal(loud.issues[0].kind, 'loudness');
@@ -222,4 +222,10 @@ test('visión: toda la inspección cabe en su plazo; sin tiempo no espera ni lla
   calls = 0;
   await inspectVideo(llm, baseInput({ scenes: eight, budgetMs: 1000 }), fakeProbe({ async duration() { return 24; } }));
   assert.equal(calls, 0);
+});
+
+test('reglas: pantalla verde y arranque quieto son graves; la misma quietud en otra escena es media', () => {
+  const t = technicalScore({ clipFlags: [['low_motion'], ['green_screen'], ['low_motion'], ['dark_flash']], expectedSec: 10 });
+  assert.deepEqual(t.issues.map((i) => i.severity), ['high', 'high', 'medium', 'medium']);
+  assert.equal(t.score, 100 - 25 - 25 - 10 - 15);
 });

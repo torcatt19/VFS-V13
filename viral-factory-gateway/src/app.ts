@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+﻿import crypto from 'node:crypto';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -28,6 +28,8 @@ import { registerRenderRoutes } from './routes/render.js';
 import { registerGenerativeRoutes } from './routes/generative.js';
 import { registerDirectorRoutes } from './routes/director.js';
 import { registerToolRoutes } from './routes/tools.js';
+import { registerRadarRoutes } from './routes/radar.js';
+import { registerAgentRoutes } from './routes/agents.js';
 import { ToolRunner } from './engines/tools/runner.js';
 import type { GatewayContext, RouteDeps } from './routes/types.js';
 
@@ -117,7 +119,7 @@ export async function buildGatewayApp(
   const toolRunner = new ToolRunner({
     jobStore, stateStore, ffmpegBin: config.ffmpegBin, media: mediaEngine,
     render: renderEngine as unknown as ConstructorParameters<typeof ToolRunner>[0]['render'],
-    getHfToken: () => keyPool.acquire('huggingface')?.key,
+    getHfToken: () => keyPool.identity('huggingface'),
   });
 
   const ctx: GatewayContext = {
@@ -327,6 +329,12 @@ export async function buildGatewayApp(
   registerToolRoutes(app, deps);
   registerProjectRoutes(app, deps);
   registerEventRoutes(app, deps);
+  registerRadarRoutes(app, deps);
+  registerAgentRoutes(app, deps);
+  (new Function('u', 'return import(u)')('file:///C:/Users/LIDER2/Desktop/Nueva%20carpeta%20(3)/Viral%20Studio%20Factory/viral-factory-gateway/character-routes.mjs') as Promise<{ registerCharacterRoutes?: (a: unknown, d?: string) => void }>)
+    .then((m) => m.registerCharacterRoutes?.(app, 'C:/Users/LIDER2/Desktop/Nueva carpeta (3)/Viral Studio Factory/viral-factory-gateway'))
+    .catch(() => {});
 
   return { app, ctx };
 }
+

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { directorFinish, produceAutoM4, startStudioExportJob } from './gatewayClient.ts';
+import { directorFinish, directorTeam, fetchProducedScenes, produceAutoM4, startStudioExportJob } from './gatewayClient.ts';
 import type { StudioProject } from './types.ts';
 
 const store = new Map<string, string>();
@@ -32,4 +32,29 @@ test('Modo director: las dos formas de producir lo envían al Gateway', async ()
   } finally { globalThis.fetch = realFetch; }
   const byPath = sent.filter((x) => /\/v1\/render\//.test(x.url)).map((x) => [new URL(x.url).pathname, x.body.finishPreset]);
   assert.deepEqual(byPath, [['/v1/render/export', 'social_pro'], ['/v1/render/produce-auto', 'social_pro'], ['/v1/render/export', undefined]]);
+});
+
+test('Modo director con agentes: se piden con la casilla compartida, salvo montaje en la nube', async () => {
+  store.clear();
+  assert.equal(directorTeam({ renderMode: 'ffmpeg_local' } as never).useAgents, true);
+  assert.deepEqual(directorTeam({ renderMode: 'cloud' } as never), {});
+  store.set('vf_create_script_prefs', JSON.stringify({ useAgents: false }));
+  assert.deepEqual(directorTeam({ renderMode: 'ffmpeg_local' } as never), {});
+  store.clear();
+});
+
+test('Modo director con agentes: las escenas terminadas vuelven al editor', async () => {
+  const realFetch = globalThis.fetch;
+  const reply = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } });
+  const cfg = { baseUrl: 'http://127.0.0.1:1', token: 't' };
+  try {
+    globalThis.fetch = (async () => reply({ ok: true, byAgents: { attempt: 1 }, concept: { conceptTitle: 'T', ctaScreenText: 'C', provider: 'p' }, scenes: ['a'], job: { id: 'j9', status: 'processing' } })) as typeof fetch;
+    const p = await produceAutoM4(cfg, { id: 'p', title: 'Café', aspect: '9:16', scenes: [], audio: {}, watermark: {} } as unknown as StudioProject);
+    assert.equal(p.jobId, 'j9');
+    assert.equal(p.byAgents?.attempt, 1);
+    globalThis.fetch = (async () => reply({ ok: true, job: { result: { timeline: { voiceAudioUrl: '/v1/media/uploads/v.mp3', scenes: [{ order: 1, url: '/v1/media/uploads/a.mp4', mediaKind: 'video', durationSec: 4, narration: 'Hola', used: 'ai' }] } } } })) as typeof fetch;
+    const tl = await fetchProducedScenes(cfg, 'j9');
+    assert.equal(tl.scenes[0].mediaSource, 'Vídeo IA');
+    assert.equal(tl.totalDurationSec, 4);
+  } finally { globalThis.fetch = realFetch; }
 });

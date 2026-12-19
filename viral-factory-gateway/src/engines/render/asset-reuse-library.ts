@@ -21,6 +21,7 @@ const STOPWORDS = new Set([
   'the', 'and', 'with', 'for', 'from', 'into', 'over', 'under', 'in', 'on', 'at', 'of', 'to', 'is', 'are',
   'sharp', 'focus', 'clean', 'composition', 'no', 'text', 'cinematic', 'vertical', 'horizontal', 'video', 'image',
   'abstract', 'scene', 'soft', 'light', 'high', 'quality', 'shot', 'view', 'style', 'dark', 'bright', 'warm', 'cool',
+  'realistic', 'lighting', 'across', 'lone', 'traveler', 'walking', 'car', 'driving', 'open', 'motion', 'camera', 'frame', 'background', 'detail', 'look',
 ]);
 
 export function extractContextKeywords(text: string): string[] {
@@ -119,7 +120,7 @@ export class AssetReuseLibrary {
     const queryKw = extractContextKeywords(params.prompt);
     if (queryKw.length < 3) return null;
 
-    const minScore = params.minScore ?? 0.45;
+    const minScore = params.minScore ?? 0.65;
     let best: { entry: IndexedAssetEntry; score: number; matchedKeywords: string[] } | null = null;
 
     for (const item of this.entries) {
@@ -130,7 +131,7 @@ export class AssetReuseLibrary {
 
       const itemKwSet = new Set(item.keywords);
       const matched = queryKw.filter((k) => itemKwSet.has(k));
-      if (matched.length < 2) continue;
+      if (matched.length < 3) continue;
 
       const coverage = matched.length / Math.max(2, Math.min(queryKw.length, 5));
       const kindBonus = item.kind === 'video' ? 0.05 : 0;

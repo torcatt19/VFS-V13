@@ -659,3 +659,192 @@
     module.exports = adapter;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
+
+// VFS_ADAPTER_RADAR_V9
+// Sincroniza el Radar y ADN Viral (v9) de inject.js (mundo MAIN) con el Gateway :8787 a través del bridge MV3
+// (background.js añade el token de licencia). Ambos mundos comparten el localStorage de la página, así que se leen
+// las claves directamente (el `detail` de los CustomEvent no cruza de mundo de forma fiable).
+(function attachAdapterRadarV9() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.__VF_RADAR_V9_CLIENT__ && window.__VF_RADAR_V9_CLIENT__.version === 'v9.1') return;
+
+  const LIB_K = 'vf_deep_radar_library_v9';
+  const BUS_K = 'vf_active_formula_references_v9';
+  const SCAN_K = 'vf_deep_radar_scan_v9';
+  const REMOVED_K = 'vf_deep_radar_removed_v9';
+  const CLEAR_K = 'vf_deep_radar_clear_pending_v9';
+  const SYNC_K = 'vf_radar_v9_gateway_sync';
+  const LAST_SYNC_K = 'vf_radar_v9_last_sync_at';
+  const PROMPT_K = 'vf_radar_v9_prompt_block';
+
+  const readJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v ?? d; } catch (_) { return d; } };
+  const writeJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+  const bridge = () => window.__VF_MV3_BRIDGE__ || (typeof globalThis !== 'undefined' ? globalThis.__VF_MV3_BRIDGE__ : null) || null;
+
+  async function gw(path, opts) {
+    const b = bridge();
+    if (!b || !b.gateway || typeof b.gateway.call !== 'function') throw new Error('Bridge MV3 no disponible.');
+    const res = await b.gateway.call(path, opts || {});
+    return (res && res.data) || res;
+  }
+
+  function setStatus(ok, extra) {
+    const st = Object.assign({ ok: Boolean(ok), syncedAt: Date.now() }, extra || {});
+    writeJ(SYNC_K, st);
+    try { window.dispatchEvent(new CustomEvent('vf:radar-v9-gateway-synced', { detail: { ok: st.ok } })); } catch (_) {}
+    return st;
+  }
+
+  // El Gateway es la fuente común (Extensión + Web Studio). Se conserva lo local aún no enviado y gana el ✓ más reciente.
+  function applyServerState(state, promptBlock) {
+    if (!state || !Array.isArray(state.library)) return;
+    const lastSync = Number(readJ(LAST_SYNC_K, 0)) || 0;
+    const local = readJ(LIB_K, []);
+    const serverById = new Map(state.library.map((c) => [c.id, c]));
+    const localById = new Map(local.map((c) => [c.id, c]));
+    const merged = [];
+    for (const s of state.library) {
+      const l = localById.get(s.id);
+      if (!l) { merged.push(s); continue; }
+      const lRef = Number(l.refUpdatedAt || l.createdAt || 0), sRef = Number(s.refUpdatedAt || s.createdAt || 0);
+      merged.push(Object.assign({}, s, l, lRef > sRef ? {} : { useAsReference: s.useAsReference, refUpdatedAt: sRef }, { dna: l.dna || s.dna }));
+    }
+    for (const l of local) {
+      if (!serverById.has(l.id) && Number(l.createdAt || 0) > lastSync) merged.push(l); // aún no enviado
+    }
+    merged.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    const next = merged.slice(0, 40);
+    if (JSON.stringify(next) !== JSON.stringify(local)) writeJ(LIB_K, next);
+    const refs = next.filter((x) => x.useAsReference && x.dna);
+    writeJ(BUS_K, {
+      references: refs,
+      formulaSummary: refs.map((r) => ({ id: r.id, author: r.author, platform: r.platform, url: r.url || '', hookType: r.dna.hookType, structure: r.dna.structure, cutPaceSec: r.dna.cutPaceSec, whyItWorks: r.dna.whyItWorks, storyboard: r.dna.storyboard, transcript: r.dna.transcript || '' })),
+      updatedAt: Date.now()
+    });
+    if (typeof promptBlock === 'string') writeJ(PROMPT_K, promptBlock);
+  }
+
+  let pushing = false, again = false;
+  async function pushNow() {
+    if (pushing) { again = true; return { ok: false, queued: true }; }
+    pushing = true;
+    try {
+      if (readJ(CLEAR_K, null)) {
+        await gw('/v1/radar/v9/clear', { method: 'POST', body: {}, timeout: 15000 });
+        localStorage.removeItem(CLEAR_K);
+      }
+      const startedAt = Date.now();
+      const body = {
+        source: 'extension:' + location.hostname,
+        scan: readJ(SCAN_K, null),
+        library: readJ(LIB_K, []),
+        removedIds: readJ(REMOVED_K, [])
+      };
+      const data = await gw('/v1/radar/v9/sync', { method: 'POST', body, timeout: 20000 });
+      writeJ(REMOVED_K, []);
+      writeJ(LAST_SYNC_K, startedAt);
+      applyServerState(data && data.state, data && data.promptBlock);
+      return setStatus(true, { references: (data && data.state && data.state.formulaReferences && data.state.formulaReferences.references || []).length });
+    } catch (err) {
+      return setStatus(false, { error: String((err && err.message) || err).slice(0, 200) });
+    } finally {
+      pushing = false;
+      if (again) { again = false; schedulePush(); }
+    }
+  }
+
+  async function pull() {
+    try {
+      const data = await gw('/v1/radar/v9/state', { method: 'GET', timeout: 15000 });
+      applyServerState(data && data.state, data && data.promptBlock);
+      return setStatus(true, { pulled: true });
+    } catch (err) {
+      return setStatus(false, { error: String((err && err.message) || err).slice(0, 200) });
+    }
+  }
+
+  let pushTimer = null;
+  function schedulePush(delay) {
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => { pushTimer = null; void pushNow(); }, delay === undefined ? 1200 : delay);
+  }
+
+  let lastScanPush = 0;
+  window.addEventListener('vf:formula-references-updated', () => schedulePush());
+  window.addEventListener('vf:deep-clip-analyzed', () => schedulePush(300));
+  window.addEventListener('vf:radar-v9-clear', () => schedulePush(200));
+  window.addEventListener('vf:radar-v9-sync-request', () => schedulePush(0));
+  window.addEventListener('vf:radar-v9-scan', () => {
+    if (Date.now() - lastScanPush < 30000) return; // contadores: como mucho cada 30 s
+    lastScanPush = Date.now();
+    schedulePush(2000);
+  });
+  // Recoge los ✓ marcados desde el Web Studio (u otra pestaña) cada 25 s con la pestaña visible.
+  setInterval(() => { if (document.visibilityState === 'visible') void pull(); }, 25000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void pull(); });
+  setTimeout(() => { void pull(); }, 4000);
+
+  // ---------------------------------------------------------------- transcripción opcional (Groq whisper-large-v3-turbo)
+  let txBusy = false, txHour = [];
+  async function getGroqKey() {
+    let key = '';
+    try { key = (localStorage.getItem('vf_groq_api_key') || '').trim(); } catch (_) {}
+    if (!key) {
+      const b = bridge();
+      try { if (b && b.ready) await b.ready; } catch (_) {}
+      try { key = String((b && b.getValue && b.getValue('vf_groq_api_key', '')) || '').trim(); } catch (_) {}
+    }
+    return /^gsk_[A-Za-z0-9]{10,}$/.test(key) ? key : '';
+  }
+
+  function b64ToBlob(b64, mime) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime || 'audio/webm' });
+  }
+
+  async function transcribe(msg) {
+    const key = await getGroqKey();
+    if (key) {
+      try {
+        const fd = new FormData();
+        fd.append('file', b64ToBlob(msg.audioBase64, msg.mimeType), msg.fileName || 'clip.webm');
+        fd.append('model', 'whisper-large-v3-turbo');
+        fd.append('response_format', 'json');
+        const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+        if (resp.ok) {
+          const j = await resp.json();
+          if (j && j.text) return { text: String(j.text).trim(), provider: 'Groq whisper-large-v3-turbo' };
+        }
+      } catch (_) { /* se intenta con el Gateway */ }
+    }
+    const data = await gw('/v1/ai/transcribe', { method: 'POST', body: { audioBase64: msg.audioBase64, mimeType: msg.mimeType || 'audio/webm' }, timeout: 120000 });
+    const d = (data && data.data) || data || {};
+    const text = d.text || d.transcript || (Array.isArray(d.segments) ? d.segments.map((s) => s.text).join(' ') : '');
+    return { text: String(text || '').trim(), provider: 'Gateway :8787 (Whisper)' };
+  }
+
+  window.addEventListener('message', async (ev) => {
+    const d = ev.data;
+    if (ev.source !== window || !d || d.source !== 'VF_RADAR_V9_MAIN' || d.type !== 'VF_RADAR_V9_TRANSCRIBE') return;
+    const reply = (r) => window.postMessage(Object.assign({ source: 'VF_RADAR_V9_ISO', type: 'VF_RADAR_V9_TRANSCRIBE_RESULT', reqId: d.reqId }, r), '*');
+    const now = Date.now();
+    txHour = txHour.filter((t) => now - t < 3600000);
+    if (txBusy) return reply({ text: '', error: 'Ya hay una transcripción en curso' });
+    if (txHour.length >= 20) return reply({ text: '', error: 'Límite de 20 transcripciones por hora' });
+    if (typeof d.audioBase64 !== 'string' || d.audioBase64.length > 14 * 1024 * 1024 * 1.4) return reply({ text: '', error: 'Audio no válido' });
+    txBusy = true; txHour.push(now);
+    try { reply(await transcribe(d)); }
+    catch (err) { reply({ text: '', error: String((err && err.message) || err).slice(0, 200) }); }
+    finally { txBusy = false; }
+  });
+
+  window.__VF_RADAR_V9_CLIENT__ = {
+    version: 'v9.1',
+    pushSnapshot: pushNow,
+    pull,
+    getFormulaReferences() { return readJ(BUS_K, { references: [], formulaSummary: [] }); },
+    getPromptBlock() { return readJ(PROMPT_K, ''); }
+  };
+})();

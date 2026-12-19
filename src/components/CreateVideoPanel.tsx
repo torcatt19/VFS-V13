@@ -106,7 +106,7 @@ export function CreateVideoPanel(props: Props) {
 function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt = '', initialAspect = '9:16', onUseClip, onEasy }: Props & { onEasy: () => void }) {
   const prefs0 = useRef(loadSharedCreatePrefs());
   const [tab, setTab] = useState<'crear' | 'motores'>('crear');
-  const [mode, setMode] = useState<CreateMode>('single');
+  const [mode, setMode] = useState<CreateMode>(initialPrompt?.trim() ? 'single' : 'script');
   const [kind, setKind] = useState<CreateKind>('t2v');
   const [script, setScript] = useState('');
   const [subStyle, setSubStyle] = useState<ScriptSubtitleStyle>(prefs0.current.subStyle);
@@ -608,7 +608,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
       role={standalone ? undefined : 'dialog'}
       aria-modal={standalone ? undefined : true}
       aria-label="Crear vídeo"
-      className="fixed inset-0 z-[1000] flex flex-col bg-vf-bg text-vf-text"
+      className="vf-create-screen fixed inset-0 z-[1000] flex flex-col bg-vf-bg text-vf-text"
       style={{ '--split': `${split}%` } as CSSProperties}
     >
       <header className="shrink-0 flex items-center gap-2 px-3 min-h-14 border-b border-white/10">
@@ -643,6 +643,13 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   <button type="button" className={chip(!scriptMode)} onClick={() => switchMode('single')} disabled={busy}>Clip con IA o imagen</button>
                   <button type="button" className={chip(scriptMode)} onClick={() => switchMode('script')} disabled={busy}>Guion → vídeo por escenas</button>
                 </div>
+                <p className="text-xs text-vf-muted">
+                  {scriptMode
+                    ? useAgents
+                      ? 'Trabaja tu equipo: el Director elige cada escena, el Productor la voz y la música, y el Inspector revisa el resultado.'
+                      : 'Los agentes están apagados: actívalos con «Usar Director y Productor IA».'
+                    : 'Un solo clip con el motor que elijas. Para que trabajen los agentes, usa «Guion → vídeo por escenas».'}
+                </p>
                 {!scriptMode && (
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de vídeo">
                     <button type="button" className={chip(kind === 't2v')} onClick={() => setKind('t2v')} disabled={busy}>Desde un texto</button>

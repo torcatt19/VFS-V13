@@ -1,6 +1,7 @@
 import { Clapperboard, Sparkles } from 'lucide-react';
 import type { EditorMode, EngineStatusMap, StudioProject, StudioScene } from '../../studio/types.ts';
 import { formatTimecode } from '../../studio/validators.ts';
+import { RadarV9FormulaBadge } from './RadarV9LibraryPanel.tsx';
 
 interface StepScriptPanelProps {
   project: StudioProject;
@@ -31,6 +32,7 @@ export function StepScriptPanel({
 
   return (
     <div className="space-y-3">
+      <RadarV9FormulaBadge />
       {project.radar?.viralSkeleton && (
         <div className="px-2.5 py-2 rounded-md bg-vf-card border border-vf-accent/25 text-vf-xs text-vf-subtle">
           <span className="font-mono text-vf-accent font-semibold">ADN conectado:</span>{' '}

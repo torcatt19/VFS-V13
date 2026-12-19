@@ -1,6 +1,7 @@
 import { Clapperboard, Search, Wand2 } from 'lucide-react';
 import { STYLE_ANCHOR_PRESETS } from '../../studio/presets.ts';
 import type { EditorMode, StudioProject, StudioScene } from '../../studio/types.ts';
+import { RadarV9FormulaBadge } from './RadarV9LibraryPanel.tsx';
 
 interface StepVisualsPanelProps {
   project: StudioProject;
@@ -29,6 +30,7 @@ export function StepVisualsPanel({
 }: StepVisualsPanelProps) {
   return (
     <div className="space-y-3">
+      <RadarV9FormulaBadge />
       <div>
         <label htmlFor="vf-step3-anchor" className="block text-vf-xs font-semibold text-vf-text mb-1">
           Ancla de estilo fijo (coherencia entre escenas)

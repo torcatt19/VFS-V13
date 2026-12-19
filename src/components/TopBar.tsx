@@ -1,7 +1,9 @@
-import { Activity, Download, Film, Puzzle } from 'lucide-react';
+import { useState } from 'react';
+import { Activity, Download, Film, Puzzle, Users } from 'lucide-react';
 import type { EditorMode, StudioProject, StudioStep } from '../studio/types.ts';
 import { ProjectLibraryMenu } from './ProjectLibraryMenu.tsx';
 import { ModeSwitch } from '../ui/ModeSwitch.tsx';
+import { TeamStatusPanel } from './TeamStatusPanel.tsx';
 
 interface TopBarProps {
   projects: StudioProject[];
@@ -54,8 +56,9 @@ export function TopBar({
   onOpenPopupPreview,
   onQuickExport,
 }: TopBarProps) {
+  const [teamOpen, setTeamOpen] = useState(false);
   return (
-    <header className="h-[52px] shrink-0 bg-vf-panel border-b border-white/[0.08] px-4 flex items-center justify-between gap-3">
+    <header className="h-14 shrink-0 bg-gradient-to-r from-vf-panel via-vf-panel to-vf-card/80 border-b border-white/10 px-4 flex items-center justify-between gap-3 backdrop-blur-md" data-vfs-polish="VFS_TOPBAR_POLISHED">
       {/* Zone 1: Brand + Multi-Project Library + Editable Project Title */}
       <div className="flex items-center gap-2 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
@@ -116,6 +119,17 @@ export function TopBar({
 
       {/* Zone 3: Simple/Pro Switch + Active Jobs + Extension Preview + Primary Export CTA */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setTeamOpen(true)}
+          title="Estado del equipo: qué funciona y qué falta (Gateway, FFmpeg, IA, personajes)"
+          className="h-8 px-2.5 rounded-md border border-white/[0.1] bg-vf-card hover:bg-vf-raised text-vf-sm font-medium text-vf-text flex items-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <span className={`inline-block w-2 h-2 rounded-full ${gatewayOnline ? 'bg-emerald-400' : 'bg-red-500'}`} aria-hidden />
+          <Users className="w-3.5 h-3.5 text-vf-accent" />
+          <span className="hidden xl:inline">Equipo</span>
+        </button>
+
         <ModeSwitch mode={editorMode} onChange={onEditorModeChange} />
 
         {activeJobsCount > 0 && (
@@ -160,6 +174,7 @@ export function TopBar({
           <span>Exportar</span>
         </button>)}
       </div>
+      {teamOpen && <TeamStatusPanel onClose={() => setTeamOpen(false)} />}
     </header>
   );
 }

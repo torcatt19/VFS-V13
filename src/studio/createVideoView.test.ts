@@ -365,3 +365,11 @@ test('las búsquedas del Director llegan al Gateway y se descartan si la persona
   const changed = [{ ...out[0], query: 'playa' }, { ...out[1], prompt: 'un tren' }];
   assert.deepEqual(buildSceneMedia(changed), [{ kind: 'stock', query: 'playa' }, { kind: 'ai', prompt: 'un tren' }]);
 });
+
+test('los personajes fijos del Director llegan al Gateway y se quitan si la persona cambia la descripción', async () => {
+  const { applyAgentSuggestions } = await import('./createVideoView.ts');
+  const cast = [{ id: 'ana', look: 'woman in her thirties, red coat' }];
+  const out = applyAgentSuggestions([emptyEdit()], [{ kind: 'ai' as const, prompt: 'climbs the stairs', cast }], [true]);
+  assert.deepEqual(buildSceneMedia(out), [{ kind: 'ai', prompt: 'climbs the stairs', cast }]);
+  assert.deepEqual(buildSceneMedia([{ ...out[0], prompt: 'un tren' }]), [{ kind: 'ai', prompt: 'un tren' }]);
+});

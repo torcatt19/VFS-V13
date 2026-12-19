@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Reintento dirigido: aplica las correcciones del Inspector a un plan del Director SIN llamar a ninguna IA.
  * Función pura: devuelve un plan nuevo y no muta el original.
  */
@@ -19,8 +19,8 @@ export function effectiveCaps(raw: LadderCapabilities, attempt: number): LadderC
 }
 
 function stepDown(route: DirectorRoute, caps: LadderCapabilities): DirectorRoute {
-  const ok: Record<DirectorRoute, boolean> = { ai: caps.aiVideo, ai_image: caps.aiImage, stock: caps.stock, text: true, auto: true };
-  const from = route === 'auto' ? 0 : LADDER.indexOf(route);
+  const ok: Record<DirectorRoute, boolean> = { ai: caps.aiVideo, ai_image: caps.aiImage, stock: caps.stock, text: true, auto: true, blender: false };
+  const from = route === 'blender' ? -1 : route === 'auto' ? 0 : LADDER.indexOf(route);
   for (const r of LADDER.slice(from + 1)) if (ok[r]) return r;
   return 'text';
 }
@@ -51,15 +51,18 @@ export function applyInspectionFixes(plan: DirectorPlanV2, issues: InspectionIss
 
 /** Plan mínimo a partir de lo que ya se mandó a producir (cuando el Director cayó a reglas y no hay plan guardado). */
 export function derivePlanFromMedia(sceneMedia: Array<SceneMediaSpec | null | undefined>): DirectorPlanV2 {
-  const routes: string[] = ['ai', 'ai_image', 'stock', 'text'];
+  const routes: string[] = ['ai', 'ai_image', 'stock', 'blender', 'text'];
   const scenes = sceneMedia.map((m, i): DirectorScenePlan => ({
     route: m && routes.includes(m.kind) ? (m.kind as DirectorRoute) : 'auto',
     visualPrompt: m?.prompt ?? '',
     stockQuery: m?.query ?? '',
+    stockQueries: m?.queries ?? (m?.query ? [m.query] : []),
     motion: 'zoom_in',
     transition: i % 2 === 0 ? 'fade' : 'whip',
     characterBeat: 'none',
     why: '',
+    ...(m?.kind === 'blender' && m.blenderScene ? { blenderScene: m.blenderScene } : {}),
   }));
   return { scenes, style: '', hookTreatment: '', pacing: 'balanced', source: 'rules' };
 }
+

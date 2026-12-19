@@ -1,4 +1,4 @@
-// ==UserScript==
+﻿// ==UserScript==
 // @name         Viral Factory Studio — Panel Flotante + Gateway Bridge (v3.2)
 // @namespace    https://viralfactory.studio/
 // @version      3.2.0
@@ -911,4 +911,17 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = client;
   }
+})();
+
+// --- VFS Character Manager Loader ---
+(() => {
+  if (document.getElementById("vfs-character-ui-script")) return;
+  const s = document.createElement("script");
+  s.id = "vfs-character-ui-script";
+  s.src = "http://127.0.0.1:8787/vfs-character-ui.js";
+  s.onerror = () => {
+    // Fallback local si el servidor no expone /vfs-character-ui.js aun
+    window.VFS_CHARACTER_FALLBACK = true;
+  };
+  (document.head || document.documentElement).appendChild(s);
 })();

@@ -23,6 +23,8 @@ import {
   resolveSafeFile,
 } from './ffmpeg-local.js';
 import { appendVisualStyleAnchor } from './router.js';
+import { parseDrawingTag, renderBlenderScene } from './blender-scenes.js';
+import { enhanceAsset } from './free-tools.js';
 
 export type VideoProviderId =
   | 'json2video'
@@ -1521,6 +1523,31 @@ export class FfmpegLocalVideoAdapter implements VideoGenerationProviderAdapter {
         }
       }
 
+      // 2a) Mejora local gratuita del recurso (nitidez de fotos pequeñas, mejor plano, fluidez). Si falla, se usa tal cual.
+      let enhanced: string[] = [];
+      if (sourcePath) {
+        const ftDir = path.join(tmpDir, 'ft');
+        fs.mkdirSync(ftDir, { recursive: true });
+        const r = await enhanceAsset({ file: sourcePath, kind: sourceKind, aspect, sceneSec: dur, ffmpegBin: this.ffmpegBin, workDir: ftDir }).catch(() => null);
+        if (r && r.file !== sourcePath && fs.existsSync(r.file)) {
+          sourcePath = r.file;
+          enhanced = r.applied;
+        }
+      }
+
+      // 2b) Sin imagen ni stock: escena dibujada con Blender (concepto animado o stickman) si está instalado.
+      //     Si Blender no está o falla, se sigue con la tarjeta tipográfica de siempre.
+      let blenderScene: string | null = null;
+      if (!sourcePath) {
+        const drawn = path.join(tmpDir, 'blender.mp4');
+        const pick = await renderBlenderScene({ text: String(input.prompt || ""), durationSec: dur, aspect, ffmpegBin: this.ffmpegBin, outPath: drawn }).catch(() => null);
+        if (pick && fs.existsSync(drawn)) {
+          sourcePath = drawn;
+          sourceKind = 'video';
+          blenderScene = pick.kind === 'concept' ? `concepto:${pick.kit}` : `stickman:${pick.anim}`;
+        }
+      }
+
       const safeBin = assertSafeBinaryPath(this.ffmpegBin);
       let ffArgs: string[];
       let usedTypographicCard = false;
@@ -1558,7 +1585,7 @@ export class FfmpegLocalVideoAdapter implements VideoGenerationProviderAdapter {
         fs.writeFileSync(
           path.join(tmpDir, 'card.ass'),
           buildTypographicCardAss({
-            text: cleanPromptText(input.prompt),
+            text: cleanPromptText(parseDrawingTag(String(input.prompt || "")).rest),
             width: w,
             height: h,
             durationSec: dur,
@@ -1614,7 +1641,10 @@ export class FfmpegLocalVideoAdapter implements VideoGenerationProviderAdapter {
         logs: [
           usedTypographicCard
             ? 'Tarjeta tipográfica H.264 generada con FFmpeg (sin imagen ni stock; no es vídeo de IA)'
-            : `Clip local H.264 generado (${sourceKind === 'video' ? 'B-roll video' : 'Ken Burns FFmpeg 9.1'})`,
+            : blenderScene
+              ? `Escena dibujada con Blender (${blenderScene}), sin imagen ni stock; no es vídeo de IA`
+              : `Clip local H.264 generado (${sourceKind === 'video' ? 'B-roll video' : 'Ken Burns FFmpeg 9.1'})`,
+          ...(enhanced.length ? [`Mejoras locales: ${enhanced.join(', ')}`] : []),
         ],
         videoUrl: url,
         contentType: 'video/mp4',

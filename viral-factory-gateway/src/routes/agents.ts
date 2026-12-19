@@ -101,7 +101,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
       if (plan && plan.scenes.length !== n) plan = null;
       if (plan) {
         out.agentsRun.director = 'ai';
-        const planned = directorPlanToBody(plan, { sceneMedia: out.sceneMedia });
+        const planned = directorPlanToBody(plan, { sceneMedia: out.sceneMedia }, sceneTexts);
         out.sceneMedia = incoming.map((m, i) => (isOpen(m) ? planned.sceneMedia[i] : asSpec(m)));
         out.suggested = incoming.map((m, i) => isOpen(m) && planned.sceneMedia[i].kind !== 'auto');
         out.sceneStyle = planned.sceneStyle;
@@ -134,7 +134,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     const targetSec = Number.isFinite(t) && t >= 5 && t <= 600 ? Math.round(t) : undefined;
     let llm = null;
     if (agentsEnabled()) { try { llm = getAgentLlm(deps); } catch { llm = null; } }
-    const res = await polishScriptCached(llm, rec.licenseId, script, { targetSec, trace: { agent: 'director', licenseId: rec.licenseId } });
+    const res = await polishScriptCached(llm, rec.licenseId, script, { targetSec, social: (b as { finishPreset?: unknown }).finishPreset === 'social_pro', trace: { agent: 'director', licenseId: rec.licenseId } });
     if (res.blocked) return reply.code(422).send({ ok: false, code: 'script_has_instructions', error: res.blocked, removed: res.removed });
     return { ok: true, narration: res.narration, source: res.source, changed: res.changed, removed: res.removed };
   });
@@ -163,19 +163,37 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     const say = (e: Parameters<typeof activityBus.emit>[0]) => { try { activityBus.emit(e); } catch { /* el bus nunca rompe la ruta */ } };
     say({ licenseId, agent: 'inspector', stage: 'inspector', state: 'working', jobId, text: 'Revisando el vídeo terminado' });
 
+    const startedAt = Date.now();
+    const measured = new Map<number, string[]>();
+    for (const x of ((result.preflight as { scenes?: Array<{ scene?: unknown; flags?: unknown }> } | undefined)?.scenes ?? [])) {
+      if (Number.isInteger(x?.scene) && Array.isArray(x.flags)) measured.set(x.scene as number, x.flags.map(String));
+    }
+    // Un dibujo sobre fondo verde liso es intencionado, no un croma sin rellenar.
+    const drawn = new Set(((result.sceneSources as Array<{ scene?: unknown; used?: unknown }> | undefined) ?? []).filter((x) => x?.used === 'text' || x?.used === 'animation').map((x) => Number(x.scene) - 1));
     const qc = inspectorDeps.assessClip ?? realAssessClip;
     const clipFlags: string[][] = tlScenes.map(() => []);
     const notes: string[] = [];
     const jobs = tlScenes.map((sc, i) => async () => {
+      // La preflight ya midió este mismo clip: repetirlo solo gastaría el tiempo que espera el Studio.
+      const known = measured.get(i);
+      if (known) { clipFlags[i] = known; return; }
       const m = typeof sc.url === 'string' ? sc.url.match(/^\/v1\/media\/uploads\/([^/?#]+)$/) : null;
       let file: string | null = null;
       if (m && sc.mediaKind !== 'image') {
         try { const p = resolveSafeFile(LOCAL_UPLOAD_DIR, path.basename(decodeURIComponent(m[1]))); if (fs.existsSync(p)) file = p; } catch { file = null; }
       }
       if (!file) { notes.push(`escena ${i + 1}: clip de origen no disponible en disco, sin revisar sus banderas`); return; }
-      try { clipFlags[i] = (await qc(file, { ffmpegBin })).flags; } catch { notes.push(`escena ${i + 1}: no se pudo medir el clip`); }
+      // Medir no puede comerse el plazo del Studio: a los 30 s se deja lo que falte sin medir.
+      const left = 30_000 - (Date.now() - startedAt);
+      if (left < 1000) { notes.push(`escena ${i + 1}: sin tiempo para medir el clip`); return; }
+      try {
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('plazo')), left); });
+        try { clipFlags[i] = (await Promise.race([qc(file, { ffmpegBin }), late])).flags; } finally { clearTimeout(timer); }
+      } catch { notes.push(`escena ${i + 1}: no se pudo medir el clip`); }
     });
     for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map((j) => j()));
+    for (const i of drawn) if (clipFlags[i]) clipFlags[i] = clipFlags[i].filter((f) => f !== 'green_screen');
     notes.sort();
 
     // Evidencia de la preflight (antes de exportar): las escenas que ya aprobó la visión no se reenvían.
@@ -199,6 +217,8 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
         scenes: tlScenes.map((s) => ({ text: String(s.narration ?? ''), durationSec: Number(s.durationSec) || 0 })),
         character: !!result.character,
         clipFlags, notes, transcribe,
+        // El Studio espera 90 s en total: lo gastado midiendo clips también cuenta.
+        budgetMs: 80_000 - (Date.now() - startedAt),
         priorVision,
         trace: { agent: 'inspector', licenseId, jobId },
       }, inspectorDeps.probe ?? createMediaProbe(ffmpegBin));

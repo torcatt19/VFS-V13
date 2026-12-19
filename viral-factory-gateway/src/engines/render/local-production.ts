@@ -22,7 +22,7 @@ export const LOCAL_PRODUCTION_LIMITS = {
   maxScenes: 15,
   minSceneSec: 3,
   maxSceneSec: 9,
-  /** La tarjeta tipográfica recorta a 140 caracteres: no dejamos pasar escenas más largas. */
+  /** Tamaño cómodo de una escena. Es una preferencia, no un tope: una historia larga agrupa ideas y lo supera. */
   maxSceneChars: 130,
   wordsPerSecond: 2.7,
 } as const;
@@ -87,18 +87,18 @@ export function planLocalProduction(
   }
   parts = merged;
 
-  // 2) Si hay demasiadas escenas, une el par contiguo más corto mientras quepa en la tarjeta
+  // 2) Si hay demasiadas escenas, une el par contiguo más corto. La historia nunca se rechaza ni se recorta por esto:
+  //    quien escribe no tiene que adaptarse al tamaño de una tarjeta.
   while (parts.length > maxScenes) {
     let best = -1;
     let bestLen = Infinity;
     for (let i = 0; i < parts.length - 1; i++) {
       const len = parts[i].length + 1 + parts[i + 1].length;
-      if (len <= L.maxSceneChars && len < bestLen) {
+      if (len < bestLen) {
         best = i;
         bestLen = len;
       }
     }
-    if (best < 0) throw new Error(`El guion tiene demasiadas ideas (${parts.length} escenas; máximo ${maxScenes}). Acórtalo o une frases.`);
     parts.splice(best, 2, `${parts[best]} ${parts[best + 1]}`);
   }
   if (!parts.length) throw new Error('No se encontró texto utilizable en el guion.');
@@ -108,7 +108,8 @@ export function planLocalProduction(
   const scenes: LocalScenePlan[] = parts.map((t, i) => ({
     index: i,
     text: t,
-    durationSec: Math.round(Math.min(L.maxSceneSec, Math.max(L.minSceneSec, wordCount(t) / L.wordsPerSecond + 1.2)) * 100) / 100,
+    // Una escena que agrupa varias ideas dura lo que se tarda en decirlas (antes se cortaba a 9 s).
+    durationSec: Math.round(Math.min(Math.max(L.maxSceneSec, wordCount(t) / L.wordsPerSecond), Math.max(L.minSceneSec, wordCount(t) / L.wordsPerSecond + 1.2)) * 100) / 100,
     mood: fixed || MOOD_ROTATION[i % MOOD_ROTATION.length],
   }));
   return { scenes, totalDurationSec: Math.round(scenes.reduce((a, s) => a + s.durationSec, 0) * 100) / 100 };

@@ -1,0 +1,56 @@
+﻿{
+  "characterDirection": [
+    {
+      "sceneIndex": 0,
+      "characterId": "figure-courier-01",
+      "characterAppearance": "Figura estilizada de repartidor urbano con chaqueta oscura y bolso cruzado, iluminacion natural de calle",
+      "actionBeat": "Camina decidido por la acera sosteniendo un paquete",
+      "contextSetting": "Calle urbana vertical en movimiento con luces suaves",
+      "shotStyle": "wide-action",
+      "allowContextualPip": false
+    },
+    {
+      "sceneIndex": 1,
+      "characterId": "figure-courier-01",
+      "characterAppearance": "Misma figura estilizada de repartidor urbano con chaqueta oscura y bolso cruzado",
+      "actionBeat": "Se detiene, mira el telefono y asiente con gesto de confirmacion",
+      "contextSetting": "Esquina urbana con transito suave de fondo",
+      "shotStyle": "medium-reaction",
+      "allowContextualPip": true
+    },
+    {
+      "sceneIndex": 2,
+      "characterId": "figure-courier-01",
+      "characterAppearance": "Misma figura estilizada de repartidor urbano con chaqueta oscura y bolso cruzado",
+      "actionBeat": "Extiende el paquete hacia camara con gesto amable al completar la entrega",
+      "contextSetting": "Entrada de edificio o punto de entrega iluminado",
+      "shotStyle": "dynamic-follow",
+      "allowContextualPip": false
+    }
+  ],
+  "hybridAssets": [
+    {
+      "sceneIndex": 0,
+      "assetPath": "C:\\ruta\\a\\escena1_accion.mp4",
+      "kind": "video",
+      "durationSec": 4.5,
+      "allowContextualPip": false
+    },
+    {
+      "sceneIndex": 1,
+      "assetPath": "C:\\ruta\\a\\escena2_reaccion.png",
+      "kind": "image",
+      "durationSec": 5.0,
+      "cameraMotion": "slow-zoom-in",
+      "pipImagePath": "C:\\ruta\\a\\apoyo_ruta.png",
+      "allowContextualPip": true
+    },
+    {
+      "sceneIndex": 2,
+      "assetPath": "C:\\ruta\\a\\escena3_entrega.mp4",
+      "kind": "video",
+      "durationSec": 4.5,
+      "allowContextualPip": false
+    }
+  ]
+}

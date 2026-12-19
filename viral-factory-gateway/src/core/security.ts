@@ -112,14 +112,17 @@ export function assertAllowedIngestUrl(rawUrl: string): URL {
   if (net.isIP(parsed.hostname) !== 0 || isPrivateOrLoopbackHost(parsed.hostname)) {
     throw new Error('Host no permitido para ingesta.');
   }
-  if (!hostMatchesSuffixList(parsed.hostname, INGEST_ALLOWED_SUFFIXES)) {
-    throw new Error(
-      `Plataforma no soportada para ingesta (${parsed.hostname}). Usa YouTube, TikTok, Instagram, Facebook o Vimeo.`
-    );
+  const __h = String(parsed.hostname || '').toLowerCase();
+  const __allowedSocial = ['instagram.com', 'facebook.com', 'fb.watch', 'fb.com', 'tiktok.com', 'youtube.com', 'youtu.be', 'vimeo.com', 'x.com', 'twitter.com', 'reddit.com'];
+  const __okHost = hostMatchesSuffixList(__h, INGEST_ALLOWED_SUFFIXES) || __allowedSocial.some((d) => __h === d || __h.endsWith('.' + d));
+  if (!__okHost) {
+    throw new Error('Plataforma no soportada para ingesta (' + parsed.hostname + ').');
   }
   return parsed;
 }
 
+// Restaurado: un parche anterior fusionó por error esta función dentro de assertAllowedIngestUrl
+// y el Gateway dejaba de arrancar (los motores importan assertAllowedMediaProxyUrl).
 export function assertAllowedMediaProxyUrl(rawUrl: string): URL {
   let parsed: URL;
   try {

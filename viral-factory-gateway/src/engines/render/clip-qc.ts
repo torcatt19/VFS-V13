@@ -16,7 +16,7 @@ import { resolveFfprobeBin } from '../../core/config.js';
 
 const execFileAsync = promisify(execFile);
 
-export type ClipQcFlag = 'unreadable' | 'no_video_stream' | 'too_short' | 'mostly_black' | 'static' | 'low_motion';
+export type ClipQcFlag = 'unreadable' | 'no_video_stream' | 'too_short' | 'mostly_black' | 'static' | 'low_motion' | 'green_screen' | 'dark_flash';
 
 export interface ClipQcMetrics {
   durationSec: number;
@@ -48,6 +48,13 @@ export const QC_THRESHOLDS = {
   meanLumaBlack: 12,
   freezeRatio: 0.9,
   lowMotion: 1.5,
+  /** Fracción de la imagen en verde croma puro (en algún fotograma) para darla por pantalla verde sin rellenar. */
+  greenRatio: 0.15,
+  /** Un fotograma está «tapado» si más de esta fracción es casi negra... */
+  darkFrame: 0.65,
+  /** ...y el clip falla si los fotogramas tapados están entre estos dos límites (oscuro TODO el rato es estilo, no un fallo). */
+  darkShareMin: 0.15,
+  darkShareMax: 0.85,
 } as const;
 
 interface Bins {
@@ -59,6 +66,31 @@ interface Bins {
 function pickFfprobe(derived: string): string {
   const hasSep = derived.includes('/') || derived.includes('\\');
   return hasSep && !fs.existsSync(derived) ? 'ffprobe' : derived;
+}
+
+const SAMPLE_W = 64;
+const SAMPLE_H = 64;
+
+/** Mide fotogramas RGB24 de 64×64 seguidos: mayor fracción de verde croma y proporción de fotogramas casi negros. */
+export function colorStats(raw: Buffer): { green: number; darkShare: number; frames: number } {
+  const size = SAMPLE_W * SAMPLE_H * 3;
+  const frames = Math.floor(raw.length / size);
+  let green = 0;
+  let dark = 0;
+  for (let f = 0; f < frames; f++) {
+    let g = 0;
+    let d = 0;
+    for (let i = f * size; i < (f + 1) * size; i += 3) {
+      const r = raw[i];
+      const gr = raw[i + 1];
+      const b = raw[i + 2];
+      if (gr > 110 && gr > 1.9 * r && gr > 1.5 * b) g++;
+      if (0.299 * r + 0.587 * gr + 0.114 * b < 24) d++;
+    }
+    green = Math.max(green, g / (SAMPLE_W * SAMPLE_H));
+    if (d / (SAMPLE_W * SAMPLE_H) >= QC_THRESHOLDS.darkFrame) dark++;
+  }
+  return { green, darkShare: frames ? dark / frames : 0, frames };
 }
 
 export async function assessClip(file: string, opts: { ffmpegBin?: string; timeoutMs?: number } = {}): Promise<ClipQcReport> {
@@ -126,6 +158,13 @@ export async function assessClip(file: string, opts: { ffmpegBin?: string; timeo
   const meanLuma = await stdoutOf('fps=2');
   const motionScore = await stdoutOf('fps=6,tblend=all_mode=difference');
 
+  // Pasada 3: color (pantalla verde, tramos tapados). Solo los 12 primeros segundos: ninguna escena usa más.
+  let color = { green: 0, darkShare: 0, frames: 0 };
+  try {
+    const r = await execFileAsync(bins.ffmpeg, ['-hide_banner', '-nostdin', '-v', 'error', '-t', '12', '-i', file, '-an', '-vf', `fps=2,scale=${SAMPLE_W}:${SAMPLE_H}`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { shell: false, timeout, maxBuffer: 4 * 1024 * 1024, encoding: 'buffer' });
+    color = colorStats(r.stdout as unknown as Buffer);
+  } catch { /* sin medida de color: no se marca nada */ }
+
   const dur = Math.max(durationSec, 0.001);
   const metrics: ClipQcMetrics = {
     durationSec: round(durationSec),
@@ -144,6 +183,8 @@ export async function assessClip(file: string, opts: { ffmpegBin?: string; timeo
   if (metrics.blackRatio >= QC_THRESHOLDS.blackRatio || metrics.meanLuma < QC_THRESHOLDS.meanLumaBlack) flags.push('mostly_black');
   if (metrics.freezeRatio >= QC_THRESHOLDS.freezeRatio) flags.push('static');
   else if (metrics.motionScore < QC_THRESHOLDS.lowMotion) flags.push('low_motion');
+  if (color.green >= QC_THRESHOLDS.greenRatio) flags.push('green_screen');
+  if (color.frames >= 4 && color.darkShare >= QC_THRESHOLDS.darkShareMin && color.darkShare <= QC_THRESHOLDS.darkShareMax) flags.push('dark_flash');
   return { ok: flags.length === 0, flags, metrics, checkedAt };
 }
 

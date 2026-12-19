@@ -43,6 +43,10 @@ export function rankVideoMotors(options: {
 
 export function motorWeightByName(nameOrId: string): number {
   const s = String(nameOrId || '').toLowerCase();
+  // Primero LTX-2.3: hasta 10 s en una toma (Wan se queda en 5 s y habría que ralentizar o repetir el clip).
+  if (s.includes('ltx-2.3')) return 105;
+  // Comunitario y sin comprobar: justo detrás de Wan 2.2, y delante de LTX 0.9.8 (que en la prueba real ignoró al protagonista).
+  if (s.includes('lightning')) return 90;
   if (s.includes('wan')) return 100;
   if (s.includes('hunyuan')) return 95;
   if (s.includes('ltx')) return 85;

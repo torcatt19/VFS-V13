@@ -201,6 +201,8 @@ export interface SceneEdit {
   variant?: number;
   /** Búsquedas de archivo que propuso el Director y el texto (busqueda o descripcion) para el que valen: si la persona lo cambia, no se envian. */
   searches?: { queries: string[]; for: string };
+  /** Personajes que se repiten en la historia (aspecto fijo) y la descripcion para la que valen. */
+  cast?: { members: Array<{ id: string; look: string }>; for: string };
 }
 
 export const SOURCE_LABELS: Record<SceneSource, string> = {
@@ -222,7 +224,7 @@ export function resizeEdits(prev: SceneEdit[], count: number): SceneEdit[] {
   return Array.from({ length: count }, (_, i) => prev[i] ?? emptyEdit());
 }
 
-export type SceneMediaItem = { kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; queries?: string[]; prompt?: string; generated?: boolean; variant?: number } | null;
+export type SceneMediaItem = { kind: 'text' | 'image' | 'video' | 'stock' | 'ai' | 'ai_image' | 'stickman' | 'auto'; url?: string; query?: string; queries?: string[]; cast?: Array<{ id: string; look: string }>; prompt?: string; generated?: boolean; variant?: number } | null;
 
 /** Convierte lo elegido en el cuerpo de la API. Una subida a medias (sin archivo) cuenta como "solo texto". */
 export function buildSceneMedia(edits: SceneEdit[]): SceneMediaItem[] | undefined {
@@ -232,7 +234,7 @@ export function buildSceneMedia(edits: SceneEdit[]): SceneMediaItem[] | undefine
     const own = (e.source === 'stock' ? e.query : e.prompt) ?? '';
     const s = e.searches?.queries.length && e.searches.for === own ? e.searches.queries : undefined;
     if (e.source === 'stock') return { kind: 'stock', query: e.query?.trim() || undefined, ...(s ? { queries: s } : {}), ...v };
-    if (e.source === 'ai' || e.source === 'ai_image' || e.source === 'auto') return { kind: e.source, prompt: e.prompt?.trim() || undefined, ...(s ? { query: s[0], queries: s } : {}), ...v };
+    if (e.source === 'ai' || e.source === 'ai_image' || e.source === 'auto') return { kind: e.source, prompt: e.prompt?.trim() || undefined, ...(s ? { query: s[0], queries: s } : {}), ...(e.cast && e.cast.for === own ? { cast: e.cast.members } : {}), ...v };
     if (e.source === 'stickman') return { kind: 'stickman' };
     return null;
   });
@@ -500,7 +502,7 @@ export function applyAgentSuggestions(edits: SceneEdit[], media: AgentsPlanRespo
     const queries = m.queries?.length ? m.queries : m.query && m.kind !== 'stock' ? [m.query] : undefined;
     const searches = (text: string | undefined) => (queries ? { searches: { queries, for: text ?? '' } } : {});
     if (m.kind === 'stock') return { source: 'stock', ...(m.query ? { query: m.query } : {}), ...searches(m.query) };
-    if (m.kind === 'ai' || m.kind === 'ai_image' || m.kind === 'auto') return { source: m.kind, ...(m.prompt ? { prompt: m.prompt } : {}), ...searches(m.prompt) };
+    if (m.kind === 'ai' || m.kind === 'ai_image' || m.kind === 'auto') return { source: m.kind, ...(m.prompt ? { prompt: m.prompt } : {}), ...searches(m.prompt), ...(m.cast?.length ? { cast: { members: m.cast, for: m.prompt ?? '' } } : {}) };
     return e;
   });
 }

@@ -71,6 +71,8 @@ export function buildCharacterLayerFilters(p: {
   width: number;
   height: number;
   subtitleBand: SubtitleBand;
+  /** El personaje se apoya en el borde inferior (debajo de los subtítulos) en vez de flotar por encima de ellos. */
+  grounded?: boolean;
 }): { filters: string[]; inputs: string[]; outLabel: string } {
   const overlays = Array.isArray(p.overlays) ? p.overlays : [];
   const filters: string[] = [];
@@ -80,9 +82,11 @@ export function buildCharacterLayerFilters(p: {
   overlays.forEach((o, i) => {
     const s = Math.max(0, num(o.startSec, 0));
     const e = Math.max(s + 0.1, num(o.endSec, s + 4));
-    const scalePx = Math.max(40, Math.round(num(o.scalePx, 440)));
+    const wanted = Math.max(40, Math.round(num(o.scalePx, 440)));
+    const scalePx = p.grounded ? Math.min(wanted, Math.max(40, p.height - p.subtitleBand.bottom - 24)) : wanted;
     // Reposo: la caja termina 24 px por encima de la banda de subtítulos.
-    const anchorY = `${Math.round(p.subtitleBand.top)}-h-24`;
+    // Apoyado: 14 px por debajo del borde, para que el balanceo nunca deje los pies en el aire.
+    const anchorY = p.grounded ? 'H-h+14' : `${Math.round(p.subtitleBand.top)}-h-24`;
     const { x, y } = motionExpressions({ ...o, startSec: s, endSec: e }, anchorY);
     const inLabel = `[${p.firstInputIndex + i}:v]`;
     const spriteLabel = `[chsp${i}]`;

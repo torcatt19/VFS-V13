@@ -1,3 +1,4 @@
+import { readCharacterSelection, toRequestCharacter } from './characterSelection.ts';
 import type {
   ActiveStudioJob,
   AspectRatio,
@@ -1174,6 +1175,27 @@ export function directorFinish(project: Pick<StudioProject, 'aspect'>): { finish
   return project.aspect === '9:16' && loadSharedCreatePrefs().socialFinish ? { finishPreset: 'social_pro' } : {};
 }
 
+/** Agentes en el Modo director: la misma casilla y el mismo personaje que el Modo fácil. El montaje en la nube sigue su camino. */
+export function directorTeam(project: Pick<StudioProject, 'renderMode'>): { useAgents?: true; character?: ReturnType<typeof toRequestCharacter> } {
+  if (!loadSharedCreatePrefs().useAgents || project.renderMode === 'cloud') return {};
+  const character = toRequestCharacter(readCharacterSelection());
+  return { useAgents: true, ...(character ? { character } : {}) };
+}
+
+/** Escenas de un vídeo terminado por el equipo, listas para seguir editando en el Modo director. */
+export async function fetchProducedScenes(cfg: GatewayConfig, jobId: string): Promise<{ scenes: StudioScene[]; voiceAudioUrl?: string; totalDurationSec: number }> {
+  const res = await gwFetch<{ job: { result?: { timeline?: { voiceAudioUrl?: string; scenes?: Array<{ order: number; url: string; mediaKind: 'image' | 'video'; durationSec: number; narration: string; used?: string }> } } } }>(
+    cfg, `/v1/render/jobs/${encodeURIComponent(jobId)}`, { method: 'GET' }, 15000);
+  const tl = res.job.result?.timeline;
+  const used: Record<string, string> = { ai: 'Vídeo IA', ai_image: 'Imagen IA', stock_video: 'Vídeo de archivo', stock_photo: 'Foto de archivo', blender: 'Escena 3D', stickman: 'Dibujo animado', text: 'Tarjeta animada' };
+  const scenes = (tl?.scenes ?? []).map((s, i): StudioScene => ({
+    id: `sc-auto-${i + 1}`, order: i + 1, title: `Escena ${i + 1}`, narration: s.narration, visualPrompt: s.narration,
+    durationSec: s.durationSec, mediaKind: s.mediaKind, mediaUrl: s.url, mediaSource: used[s.used ?? ''] ?? 'Equipo de agentes',
+    motion: s.mediaKind === 'image' ? 'zoom_in' : 'static', transition: i % 2 === 0 ? 'fade' : 'whip', sfxTag: i === 0 ? 'boom' : 'whoosh', overlay: null,
+  }));
+  return { scenes, voiceAudioUrl: tl?.voiceAudioUrl, totalDurationSec: scenes.reduce((a, s) => a + s.durationSec, 0) };
+}
+
 export async function startStudioExportJob(
   cfg: GatewayConfig,
   originalProject: StudioProject,
@@ -1273,9 +1295,12 @@ export async function produceAutoM4(
   jobId: string;
   status: string;
   downloadUrl?: string;
+  /** Presente si lo produce el equipo de agentes: las escenas llegan al terminar (fetchProducedScenes). */
+  byAgents?: { attempt: number };
 }> {
   const res = await gwFetch<{
     ok: boolean;
+    byAgents?: { attempt: number };
     concept: { provider: string; model: string; conceptTitle: string; ctaScreenText: string };
     voice: { provider: string; audioUrl: string; totalDurationSec: number; wordsCount: number };
     scenes: Array<{
@@ -1306,6 +1331,7 @@ export async function produceAutoM4(
         category: project.category,
         aspectRatio: project.aspect,
         ...directorFinish(project),
+        ...directorTeam(project),
         targetDurationSec: project.targetDurationSec || 55,
         subtitleStyle: project.subtitleStyle,
         voiceProvider: project.audio.voiceProvider || 'auto',
@@ -1323,8 +1349,16 @@ export async function produceAutoM4(
         preset: 'medium',
       }),
     },
-    240_000
+    330_000
   );
+
+  if (res.byAgents) {
+    return {
+      conceptTitle: res.concept.conceptTitle, ctaScreenText: res.concept.ctaScreenText, aiProvider: res.concept.provider,
+      voiceProvider: '', voiceAudioUrl: '', voiceTotalDurationSec: 0, scenes: [],
+      jobId: res.job.id, status: res.job.status, byAgents: res.byAgents,
+    };
+  }
 
   const mappedScenes: StudioScene[] = res.scenes.map((s, idx) => ({
     id: s.id || `sc-auto-${idx + 1}`,

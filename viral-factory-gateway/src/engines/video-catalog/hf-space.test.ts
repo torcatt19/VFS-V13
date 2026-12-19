@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { FLUX_SPACE, HF_SPACE_MODELS, HfSpaceVideoAdapter, firstFileUrl, parseGradioSse } from './adapters/hf-space.js';
+import { spaceEnabled, FLUX_SPACE, HF_SPACE_MODELS, HfSpaceVideoAdapter, firstFileUrl, parseGradioSse } from './adapters/hf-space.js';
 import { buildLocalFfmpegArgs, LOCAL_UPLOAD_DIR } from '../render/ffmpeg-local.js';
 import { naturalModality, planSceneMix } from '../render/director.js';
 import { sceneLadder } from '../render/scene-media.js';
@@ -141,10 +141,12 @@ test('montaje: un clip IA de 3 s en una escena de 5 s va a cámara lenta (sin sa
   assert.ok(loopArgs.includes('-stream_loop')); // 1 s en 5 s: demasiada cámara lenta, se mantiene el bucle
 });
 
-test('v14.7: LTX-2.5, LTX-2.3 y HunyuanVideo 1.5 con la API leída de cada Space (sin comprobar: van detrás)', () => {
+test('v14.7: LTX-2.5, LTX-2.3 y HunyuanVideo 1.5 con la API leída de cada Space (límites reales de duración)', () => {
   const by = (id: string) => HF_SPACE_MODELS.find((m) => m.id === id)!;
   const ltx25 = by('hf_space/ltx-2.5');
   assert.equal(ltx25.verified, false);
+  assert.equal(ltx25.maxSec, 5);
+  assert.deepEqual([by('hf_space/ltx-2.3').maxSec, by('hf_space/ltx-2.3').verified], [10, true]);
   assert.deepEqual(ltx25.build({ prompt: 'p', negative: '', aspect: '9:16', sec: 4 }), ['p', null, 1024, 576, 4, 42, 'conv', false, true, true]);
   const ltx23 = by('hf_space/ltx-2.3');
   const img = { path: '/tmp/gradio/k.png' };
@@ -152,4 +154,80 @@ test('v14.7: LTX-2.5, LTX-2.3 y HunyuanVideo 1.5 con la API leída de cada Space
   const hy = by('hf_space/hunyuan-1.5');
   assert.deepEqual(hy.build({ prompt: 'p', negative: '', aspect: '9:16', sec: 5, image: img }).slice(1), ['p', 121, 6, 5, -1, 1, true]);
   for (const m of [ltx25, ltx23, hy]) assert.match(m.host, /^https:\/\/[a-z0-9-]+\.hf\.space$/);
+});
+
+test('cola de Gradio: LTX-2.3 recibe los 8 s pedidos y, si falla, VFS da el motivo real del Space', async () => {
+  const LTX23 = HF_SPACE_MODELS.find((m) => m.id === 'hf_space/ltx-2.3')!;
+  const run = async (last: Record<string, unknown>) => {
+    const f = fakeSpaces();
+    const joins: Array<{ data: unknown[]; fn_index: number }> = [];
+    const impl = async (url: string, init: RequestInit = {}): Promise<Response> => {
+      if (url === `${LTX23.host}/config`) return Response.json({ dependencies: [{ id: 1, api_name: 'otro' }, { id: 4, api_name: 'generate_video' }] });
+      if (url.endsWith('/queue/join')) { joins.push(JSON.parse(String(init.body))); return Response.json({ event_id: 'x' }); }
+      if (url.includes('/queue/data')) return new Response(`data: {"msg":"estimation","rank":0}\n\ndata: {"msg":"heartbeat"}\n\ndata: ${JSON.stringify({ msg: 'process_completed', ...last })}\n\n`);
+      return f.impl(url, init);
+    };
+    const a = new HfSpaceVideoAdapter(() => undefined, impl);
+    const sub = await a.submit({ model: 'hf_space/ltx-2.3', prompt: 'An astronaut walks in the rain', aspectRatio: '9:16', durationSec: 8 });
+    return { a, res: await a.wait(sub.externalJobId), joins };
+  };
+  const ok = await run({ success: true, output: { data: [{ url: `${LTX23.host}/gradio_api/file=/tmp/out.mp4` }, 42] } });
+  assert.equal(ok.res?.status, 'completed', ok.res?.error);
+  assert.equal(ok.joins[0].fn_index, 4);
+  assert.equal(ok.joins[0].data[2], 8);
+  const bad = await run({ success: false, output: { error: 'Value 12 is greater than maximum value 10.0.' } });
+  assert.match(bad.res!.error!, /Value 12 is greater than maximum value 10/);
+  assert.ok(!bad.a.coolingDown('hf_space/ltx-2.3'), 'un parámetro inválido no es falta de cupo');
+  const quota = await run({ success: false, output: { error: 'You have exceeded your GPU quota (120s requested vs. 4s left).' } });
+  assert.match(quota.res!.error!, /120s requested vs\. 4s left/);
+  assert.ok(quota.a.coolingDown('hf_space/ltx-2.3'));
+});
+
+test('el Director llega a LTX-2.3: está en el catálogo y va primero entre los gratuitos', async () => {
+  const { motorWeightByName } = await import('../render/motor-priority.js');
+  assert.ok(motorWeightByName('ltx-2.3 LTX-2.3 hf_space/ltx-2.3') > motorWeightByName('wan-2.2'));
+  const src = fs.readFileSync(new URL('./catalog-data.ts', import.meta.url), 'utf8');
+  for (const m of HF_SPACE_MODELS) assert.ok(src.includes(`'${m.id}'`), `${m.id} no tiene ruta en el catálogo: ningún Director puede usarlo`);
+});
+
+test('Wan 2.2 Lightning: los 16 argumentos en orden, fotograma incluido, y la clave NO sale hacia un Space comunitario', async () => {
+  const m = HF_SPACE_MODELS.find((x) => x.id === 'hf_space/wan2.2-lightning-i2v')!;
+  assert.equal(HF_SPACE_MODELS.at(-1), m, 'al final: no altera el motor por defecto');
+  assert.deepEqual([m.verified, m.maxSec, m.engineId], [false, 5, 'wan-2.2-lightning']);
+  const f = fakeSpaces();
+  const a = new HfSpaceVideoAdapter(() => 'hf_secret_token_123', f.impl);
+  assert.equal(a.findModel(m.id), m, 'no cae en el primer modelo');
+  assert.equal(a.findModel('hf_space/wan2.2-i2v').engineId, 'wan-2.2', 'Wan 2.2 sigue siendo Wan 2.2');
+  const sub = await a.submit({ model: m.id, prompt: 'A woman opens a door', aspectRatio: '16:9', durationSec: 9 });
+  const res = await a.wait(sub.externalJobId);
+  assert.equal(res?.status, 'completed', res?.error);
+  const call = f.calls.find((c) => c.url === `${m.host}/gradio_api/call/generate_video`)!;
+  const data = JSON.parse(call.body!).data;
+  assert.equal(data.length, 16);
+  assert.equal(data[0].path, '/tmp/gradio/abc/frame.webp');
+  assert.deepEqual([data[1], data[2], data[3], data[5], data[11], data[13], data[14], data[15]], [null, 'A woman opens a door', 4, 5, 'FlowMatchEulerDiscrete', 32, false, true]);
+  const host = new URL(m.host).hostname;
+  assert.ok(f.calls.filter((c) => new URL(c.url).hostname === host).every((c) => !c.auth), 'sin clave en el Space comunitario');
+  assert.ok(f.calls.some((c) => c.url.startsWith(FLUX_SPACE.host) && c.auth), 'los oficiales siguen identificados');
+});
+
+test('Lightning es seleccionable: el recomendador real lo ofrece como motor gratuito conectado, detrás de LTX-2.3 y Wan 2.2', async () => {
+  const [{ loadGatewayConfig }, { KeyPoolManager }, reg, { recommendEngines }, { motorWeightByName }] = await Promise.all([import('../../core/config.js'), import('../../core/key-pool.js'), import('./registry.js'), import('./director.js'), import('../render/motor-priority.js')]);
+  const config = loadGatewayConfig({ NODE_ENV: 'development' } as NodeJS.ProcessEnv);
+  const adapters = new Map<string, unknown>();
+  const engine = { registerVideoAdapter: (x: { providerId: string }) => { adapters.set(x.providerId, x); }, getVideoAdapter: (id: string) => adapters.get(id), isVideoProviderReady: (id: string) => adapters.has(id), listVideoModels: () => [] };
+  const keyPool = new KeyPoolManager(config.providerKeys);
+  reg.registerCatalogVideoAdapters(engine as never, config, keyPool);
+  const registry = new reg.EngineRegistry({ config, keyPool, render: engine as never });
+  const recs = recommendEngines(registry, config, { kind: 't2v', styles: ['cinematic'], budget: 'free_only', onlyConnectable: true, limit: 12 });
+  const light = recs.find((r) => r.engineId === 'wan-2.2-lightning');
+  assert.deepEqual([light?.route?.via, light?.route?.paid, light?.route?.model], ['hf_space', false, 'hf_space/wan2.2-lightning-i2v'], JSON.stringify(recs.map((r) => r.engineId)));
+  const order = recs.filter((r) => r.route?.via === 'hf_space').sort((a, b) => motorWeightByName(`${b.engineId} ${b.name}`) - motorWeightByName(`${a.engineId} ${a.name}`)).map((r) => r.engineId);
+  assert.deepEqual(order.slice(0, 2), ['ltx-2.3', 'wan-2.2']);
+  assert.ok(order.indexOf('wan-2.2-lightning') < order.indexOf('ltx-video'), order.join());
+});
+
+test('los Spaces de particulares vienen apagados; los demás motores no se ven afectados', () => {
+  assert.deepEqual(HF_SPACE_MODELS.filter((m) => !spaceEnabled(m, {})).map((m) => m.id), ['hf_space/wan2.2-lightning-i2v']);
+  assert.ok(HF_SPACE_MODELS.every((m) => spaceEnabled(m, { VF_HF_COMMUNITY_AUTH: '1' })));
 });

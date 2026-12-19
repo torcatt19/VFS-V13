@@ -110,6 +110,14 @@ export class KeyPoolManager {
     return null;
   }
 
+  /**
+   * Clave para identificar la cuenta, aunque esté en descanso. Para servicios que también aceptan peticiones anónimas con mucho
+   * menos cupo (Spaces de Hugging Face): callarse la clave no descansa nada, solo pierde el cupo de la cuenta.
+   */
+  identity(provider: string): string | undefined {
+    return this.acquire(provider)?.key ?? this.pools.get(provider)?.[0]?.key;
+  }
+
   recordSuccess(provider: string, index: number): void {
     const slots = this.pools.get(provider);
     if (slots?.[index]) {

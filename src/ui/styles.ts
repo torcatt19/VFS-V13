@@ -1,55 +1,37 @@
-// Viral Factory Studio — estilos de componentes compartidos (una sola definición para todo el Studio).
-// Usa los tokens de src/index.css (@theme). Si cambia el aspecto de un botón, se cambia AQUÍ y cambia en toda la app.
+﻿// VFS_MODERN_STUDIO_STYLES_COMPATIBLE
+export function chip(active: boolean, disabled = false): string {
+  return [
+    'min-h-10 px-3.5 py-2 rounded-xl text-xs font-medium transition-all duration-150 border select-none inline-flex items-center justify-center gap-1.5',
+    disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer',
+    active
+      ? 'bg-vf-accent/20 text-vf-text border-vf-accent shadow-sm shadow-vf-accent/20 ring-1 ring-vf-accent/40'
+      : 'bg-vf-card/75 text-vf-subtle border-white/10 hover:bg-vf-card hover:text-vf-text hover:border-white/25'
+  ].join(' ');
+}
 
-/** Botón/chip seleccionable (pestañas, opciones, filtros). `off` = deshabilitado visualmente. */
-export const chip = (active: boolean, off = false) =>
-  `min-h-11 px-3 rounded-vf border text-sm font-medium transition-colors ${
-    off
-      ? 'border-white/10 bg-vf-card text-vf-faint cursor-not-allowed'
-      : active
-        ? 'border-vf-accent bg-vf-accent/20 text-vf-text shadow-[0_0_0_1px_rgba(139,92,246,0.35)] cursor-pointer'
-        : 'border-white/15 bg-vf-card text-vf-text hover:border-white/30 cursor-pointer'
-  }`;
+export function optionCard(active: boolean): string {
+  return [
+    'text-left rounded-xl border p-3.5 transition-all duration-150 cursor-pointer',
+    active
+      ? 'border-vf-accent bg-vf-accent/15 text-vf-text shadow-sm ring-1 ring-vf-accent/35'
+      : 'border-white/10 bg-vf-card/65 text-vf-subtle hover:bg-vf-card hover:text-vf-text hover:border-white/25'
+  ].join(' ');
+}
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
-/** Botón de acción. primary = la acción principal de la pantalla (una sola por vista). */
-export const button = (variant: ButtonVariant = 'secondary', off = false, size: 'sm' | 'md' = 'md') => {
-  const base = `${size === 'sm' ? 'h-8 px-3 text-vf-sm' : 'min-h-11 px-4 text-sm'} inline-flex items-center justify-center gap-1.5 rounded-vf font-semibold transition-colors`;
-  if (off) return `${base} border border-white/10 bg-vf-card text-vf-faint cursor-not-allowed`;
-  switch (variant) {
-    case 'primary': return `${base} vf-grad-primary shadow-[0_6px_20px_rgba(139,92,246,0.35)] hover:brightness-110 cursor-pointer`;
-    case 'danger': return `${base} border border-vf-danger/50 bg-vf-danger/10 text-vf-danger hover:bg-vf-danger/20 cursor-pointer`;
-    case 'ghost': return `${base} text-vf-muted hover:text-vf-text hover:bg-white/5 cursor-pointer`;
-    default: return `${base} border border-white/15 bg-vf-card text-vf-text hover:border-white/30 cursor-pointer`;
+export function button(variant: 'primary' | 'secondary' | 'ghost' = 'secondary', off = false): string {
+  const base =
+    'min-h-10 px-3.5 py-2 rounded-xl text-xs font-medium transition-all duration-150 border inline-flex items-center justify-center gap-1.5 select-none';
+  const state = off ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer';
+  if (variant === 'primary') {
+    return `${base} ${state} bg-vf-accent text-vf-on-accent border-vf-accent shadow-sm hover:opacity-95`;
   }
-};
+  if (variant === 'ghost') {
+    return `${base} ${state} bg-transparent text-vf-subtle border-transparent hover:bg-vf-card/70 hover:text-vf-text`;
+  }
+  return `${base} ${state} bg-vf-card/80 text-vf-text border-white/15 hover:border-vf-accent/60 hover:bg-vf-card`;
+}
 
-/** Tarjeta seleccionable (opciones grandes del Modo fácil). */
-export const optionCard = (active: boolean) =>
-  `text-left rounded-vf-lg border p-3 min-h-16 cursor-pointer transition-colors ${active ? 'border-vf-accent bg-vf-accent/10' : 'border-white/15 bg-vf-card hover:border-white/30'}`;
-
-/** Panel / contenedor de sección. */
-export const panel = 'rounded-vf-lg border border-vf-accent/15 bg-vf-panel/80 backdrop-blur';
-/** Campo de formulario (input, select, textarea). */
-export const field = 'w-full rounded-vf border border-white/15 bg-vf-card px-3 py-2 text-sm text-vf-text placeholder:text-vf-faint focus:border-vf-accent focus:outline-none';
-/** Etiqueta de campo. */
-export const label = 'block text-vf-xs font-medium text-vf-muted mb-1';
-
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
-/** Píldora de estado (en línea, error, gratis, de pago…): los mismos colores en todo el producto. */
-export const pill = (tone: Tone = 'neutral') => {
-  const t = {
-    ok: 'border-vf-ok/40 bg-vf-ok/10 text-vf-ok',
-    warn: 'border-vf-warn/40 bg-vf-warn/10 text-vf-warn',
-    danger: 'border-vf-danger/40 bg-vf-danger/10 text-vf-danger',
-    info: 'border-vf-info/40 bg-vf-info/10 text-vf-info',
-    neutral: 'border-white/15 bg-white/5 text-vf-subtle',
-  }[tone];
-  return `inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-vf-2xs font-semibold ${t}`;
-};
-
-/** Aviso/notificación (toast y mensajes en paneles). */
-export const notice = (tone: Exclude<Tone, 'neutral'> | 'neutral' = 'neutral') =>
-  `rounded-vf border px-3.5 py-2 text-vf-sm font-medium shadow-vf ${
-    tone === 'danger' ? 'bg-vf-danger/15 border-vf-danger/45 text-vf-text' : tone === 'warn' ? 'bg-vf-warn/10 border-vf-warn/40 text-vf-text' : tone === 'ok' ? 'bg-vf-ok/10 border-vf-ok/40 text-vf-text' : 'bg-vf-panel border-vf-accent/35 text-vf-text'
-  }`;
+export const chipClass = chip;
+export const actionBtnClass = button('secondary', false);
+export const surfaceCardClass =
+  'rounded-2xl border border-white/10 bg-gradient-to-b from-vf-card/90 to-vf-card/55 p-4 shadow-sm backdrop-blur-sm';

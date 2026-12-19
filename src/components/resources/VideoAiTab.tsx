@@ -39,7 +39,7 @@ export function VideoAiTab({
   subtitleStyle = 'hormozi',
   editorMode,
   activeScene,
-  videoModels,
+  videoModels: allAvailableModels = [],
   activeJobs,
   busyAction,
   engineStatus,
@@ -48,11 +48,70 @@ export function VideoAiTab({
   onApplyJobOutputToScene,
 }: VideoAiTabProps) {
   const [providerFilter, setProviderFilter] = useState<VideoGenerationProvider>('auto');
+  // VFS_CLEAN_SCENE_TYPE_AND_TOOLS
+  const [videoType, setVideoType] = useState<'viral' | 'educativo' | 'historia' | 'resumen'>('viral');
+  const CUSTOM_TOOLS_KEY = 'vf_custom_ai_video_tools_v1';
+  const [customTools, setCustomTools] = useState<Array<{ id: string; provider: string; label: string }>>(() => {
+    try {
+      const raw = window.localStorage.getItem(CUSTOM_TOOLS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [newToolName, setNewToolName] = useState('');
+  const [newToolModel, setNewToolModel] = useState('');
+
+  const handleSelectVideoType = (vt: 'viral' | 'educativo' | 'historia' | 'resumen') => {
+    setVideoType(vt);
+    if (vt === 'viral') {
+      setCameraMotion('zoom_in');
+      setTransition('fade');
+      setQuality('high');
+      setFps(30);
+    } else if (vt === 'educativo') {
+      setCameraMotion('zoom_out');
+      setTransition('fade');
+      setQuality('high');
+      setFps(30);
+    } else if (vt === 'historia') {
+      setCameraMotion('pan_right');
+      setTransition('fade');
+      setQuality('high');
+      setFps(30);
+    } else {
+      setCameraMotion('static');
+      setTransition('slide');
+      setQuality('medium');
+      setFps(30);
+    }
+  };
+
+  const handleAddCustomTool = () => {
+    const cleanName = newToolName.trim();
+    const cleanModel = (newToolModel.trim() || cleanName).toLowerCase().replace(/\s+/g, '-');
+    if (!cleanName) return;
+    const providerKey = cleanName.toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
+    const fullId = providerKey + '/' + cleanModel;
+    const next = [
+      ...customTools.filter((t) => t.id !== fullId),
+      { id: fullId, provider: providerKey, label: cleanName },
+    ];
+    setCustomTools(next);
+    try {
+      window.localStorage.setItem(CUSTOM_TOOLS_KEY, JSON.stringify(next));
+    } catch {}
+    setProviderFilter(providerKey as VideoGenerationProvider);
+    setSelectedVideoModelId(fullId);
+    setNewToolName('');
+    setNewToolModel('');
+  };
   // Por defecto, un motor GRATIS (FFmpeg local o Hugging Face). Los de pago se eligen a mano y piden confirmación de costo.
-  const preferFree = (list: typeof videoModels) =>
-    list.find((m) => m.provider === 'ffmpeg_local') || list.find((m) => m.provider === 'huggingface') || list[0];
+  const preferFree = (list: typeof allAvailableModels = []) =>
+    (Array.isArray(list) ? list : []).find((m) => m.provider === 'ffmpeg_local') || list.find((m) => m.provider === 'huggingface') || list[0];
   const [selectedVideoModelId, setSelectedVideoModelId] = useState<string>(
-    preferFree(videoModels)?.id || 'ffmpeg_local/stock-kenburns'
+    preferFree(allAvailableModels)?.id || 'ffmpeg_local/stock-kenburns'
   );
   const [videoPrompt, setVideoPrompt] = useState(
     activeScene?.videoMotionPrompt ||
@@ -71,22 +130,38 @@ export function VideoAiTab({
   const [createOpen, setCreateOpen] = useState(false);
 
   // Proveedores = los que el Gateway tiene registrados (no una lista fija): agregadores, directos y locales.
-  const PROVIDER_NAMES: Record<string, string> = { json2video: 'JSON2Video', apiframe: 'Apiframe', replicate: 'Replicate', huggingface: 'Hugging Face', hf_space: 'Hugging Face Spaces (GPU gratis)', ffmpeg_local: 'FFmpeg local', fal: 'fal.ai', wavespeed: 'WaveSpeed', openrouter: 'OpenRouter', comfyui: 'ComfyUI (tu GPU)', remote_gpu: 'GPU remota', openai_compat: 'Pasarela compatible', kling: 'Kling', runway: 'Runway', luma: 'Luma', google_veo: 'Google Veo', minimax: 'MiniMax', pixverse: 'PixVerse', vidu: 'Vidu', krea: 'Krea' };
-  const providerOptions = Array.from(new Set(videoModels.map((m) => m.provider))).map((id) => {
-    const ms = videoModels.filter((m) => m.provider === id);
+  const PROVIDER_NAMES: Record<string, string> = { apiframe: 'Apiframe', replicate: 'Replicate', huggingface: 'Hugging Face', hf_space: 'Hugging Face Spaces (GPU gratis)', ffmpeg_local: 'FFmpeg local', fal: 'fal.ai', wavespeed: 'WaveSpeed', openrouter: 'OpenRouter', comfyui: 'ComfyUI (tu GPU)', remote_gpu: 'GPU remota', openai_compat: 'Pasarela compatible', kling: 'Kling', runway: 'Runway', luma: 'Luma', google_veo: 'Google Veo', minimax: 'MiniMax', pixverse: 'PixVerse', vidu: 'Vidu', krea: 'Krea' };
+    const baseSceneModels = Array.isArray(allAvailableModels) ? allAvailableModels : [];
+  const combinedSceneModels = [
+    ...baseSceneModels,
+    ...(typeof customTools !== 'undefined' ? customTools : []).map((ct) => ({
+      id: ct.id,
+      provider: ct.provider as VideoGenerationProvider,
+      label: ct.label,
+      mode: 'text_to_video' as const,
+      supportedDurationsSec: [4, 5, 8, 12],
+      supportedAspectRatios: ['9:16', '16:9'],
+      requiresImageUrl: false,
+      available: true,
+      spend: 'gratis' as const,
+      notes: 'Herramienta manual agregada para esta escena.',
+    })),
+  ];
+  const providerOptions = Array.from(new Set(combinedSceneModels.map((m) => m.provider))).map((id) => {
+    const ms = combinedSceneModels.filter((m) => m.provider === id);
     const spend = ms[0]?.spend;
     const tag = spend === 'pago_bloqueado' ? 'de pago · bloqueado (0 USD)' : spend === 'pago' ? 'de pago' : spend === 'cupo_gratis' ? 'cupo gratis' : 'gratis';
     return { id, label: `${PROVIDER_NAMES[id] || id} · ${ms.length} modelo${ms.length === 1 ? '' : 's'} · ${tag}${ms.some((m) => m.available) ? '' : ' · sin configurar'}` };
   });
   const visibleModels =
     providerFilter === 'auto'
-      ? videoModels
-      : videoModels.filter((m) => m.provider === providerFilter);
+      ? combinedSceneModels
+      : combinedSceneModels.filter((m) => m.provider === providerFilter);
 
   const selectedModel =
     visibleModels.find((m) => m.id === selectedVideoModelId) ||
-    preferFree(visibleModels) ||
-    videoModels[0];
+    preferFree(visibleModels as unknown as typeof baseSceneModels) ||
+    allAvailableModels[0];
 
   useEffect(() => {
     if (!activeScene) return;
@@ -101,9 +176,9 @@ export function VideoAiTab({
 
   useEffect(() => {
     if (visibleModels.length > 0 && !visibleModels.some((m) => m.id === selectedVideoModelId)) {
-      setSelectedVideoModelId((preferFree(visibleModels) || visibleModels[0]).id);
+      setSelectedVideoModelId((preferFree(visibleModels as unknown as typeof baseSceneModels) || visibleModels[0]).id);
     }
-  }, [providerFilter, videoModels]);
+  }, [providerFilter, allAvailableModels]);
 
   const isImageToVideoMissingRemoteUrl =
     Boolean(selectedModel?.requiresImageUrl) &&
@@ -176,30 +251,35 @@ export function VideoAiTab({
         </select>
 
         <div>
-          <label htmlFor="vf-video-model" className="block text-vf-2xs font-medium text-vf-muted mb-1">
-            Modelo / Preset
-          </label>
-          <select
-            id="vf-video-model"
-            value={selectedModel?.id || ''}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              setSelectedVideoModelId(nextId);
-              const found = videoModels.find((m) => m.id === nextId);
-              if (found && !found.supportedDurationsSec.includes(videoDurationSec)) {
-                setVideoDurationSec(found.supportedDurationsSec[0] || 5);
-              }
-            }}
-            className="w-full h-8 px-2 rounded-md bg-vf-card border border-white/[0.1] text-vf-xs text-vf-text focus:outline-none focus:border-vf-accent"
-          >
-            {visibleModels.map((m) => (
-              <option key={m.id} value={m.id} className="bg-vf-panel">
-                {m.label}
-                {m.spend === 'pago_bloqueado' ? ` · de pago, BLOQUEADO (~$${(m.estimatedCostUsd ?? 0).toFixed(2)})` : m.spend === 'pago' ? ` · de pago ~$${(m.estimatedCostUsd ?? 0).toFixed(2)}` : m.spend === 'cupo_gratis' ? ' · cupo gratis' : ' · gratis'}
-                {m.available === false ? ' · sin configurar' : ''}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-vf-2xs font-semibold uppercase tracking-wide text-vf-muted">
+              Tipo de video para esta escena
+            </label>
+            <span className="text-[11px] text-vf-accent">Editable por escena</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Tipo de video">
+            {(
+              [
+                { id: 'viral', title: 'Viral rápido', hint: 'Gancho y ritmo ágil' },
+                { id: 'educativo', title: 'Educativo', hint: 'Explicación paso a paso' },
+                { id: 'historia', title: 'Historia', hint: 'Relato y giro narrativo' },
+                { id: 'resumen', title: 'Resumen / datos', hint: 'Puntos clave directos' },
+              ] as const
+            ).map((vt) => {
+              const active = videoType === vt.id;
+              return (
+                <button
+                  key={vt.id}
+                  type="button"
+                  onClick={() => handleSelectVideoType(vt.id)}
+                  className={"text-left rounded-xl border px-2.5 py-2 transition cursor-pointer " + (active ? "border-vf-accent bg-vf-accent/15 text-vf-text shadow-sm ring-1 ring-vf-accent/35" : "border-white/10 bg-vf-card/75 text-vf-subtle hover:border-white/25 hover:text-vf-text")}
+                >
+                  <div className="text-xs font-semibold leading-tight">{vt.title}</div>
+                  <div className="text-[11px] text-vf-muted mt-0.5 leading-tight">{vt.hint}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {selectedModel && (
@@ -396,7 +476,7 @@ export function VideoAiTab({
             onChange={(e) => setShowTextOverlay(e.target.checked)}
             className="rounded border-white/20 bg-vf-card accent-vf-accent"
           />
-          <span>Incrustar texto del prompt sobre el clip (JSON2Video)</span>
+          <span>Incrustar texto del prompt sobre el clip</span>
         </label>
 
         <button
@@ -416,7 +496,7 @@ export function VideoAiTab({
         {!engineStatus.online && (
           <p className="text-vf-2xs text-vf-muted">
             Requiere Gateway local en <code className="font-mono text-vf-subtle">:8787</code> con{' '}
-            <code className="font-mono text-vf-subtle">JSON2VIDEO</code>,{' '}
+            {' '}
             <code className="font-mono text-vf-subtle">APIFRAME</code>,{' '}
             <code className="font-mono text-vf-subtle">REPLICATE</code>,{' '}
             <code className="font-mono text-vf-subtle">HUGGINGFACE</code> o <code className="font-mono text-vf-subtle">FFmpeg 9.1</code>.
@@ -450,3 +530,5 @@ export function VideoAiTab({
     </div>
   );
 }
+
+// VFS_HIDE_PAID_ENGINES_TAB

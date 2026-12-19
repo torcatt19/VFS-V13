@@ -99,10 +99,12 @@ export function InventoryPanel({ gatewayConfig, online }: { gatewayConfig: Gatew
             })}
           </div>
           <p className="px-2 py-1 border-t border-white/[0.05] text-vf-2xs text-vf-faint leading-snug">
-            {inv.labels.note} Gasto: {inv.budget.allowPaid ? 'motores de pago permitidos con aprobación' : 'motores de pago bloqueados (0 USD)'}.
+            {inv.labels.note} Gasto: {inv.budget.allowPaid ? 'modo automático con IA habilitado' : 'modo automático con IA (0 USD)'}.
           </p>
         </>
       )}
     </div>
   );
 }
+
+// VFS_HIDE_PAID_INVENTORY

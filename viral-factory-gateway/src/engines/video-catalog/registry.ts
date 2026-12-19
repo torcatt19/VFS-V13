@@ -182,7 +182,7 @@ export function registerCatalogVideoAdapters(engine: Registrar, config: GatewayC
   // Gratis: se registra siempre (salvo que VF_VIDEO_ENGINES liste otros motores y no lo incluya). En las pruebas
   // automáticas (NODE_ENV=test) solo si se pide expresamente, para que ninguna prueba salga a Internet.
   if (v.enabled.includes('hf_space') || (v.enabled.length === 0 && config.nodeEnv !== 'test')) {
-    try { engine.registerVideoAdapter(new HfSpaceVideoAdapter(key('huggingface'))); registered.push('hf_space'); } catch { /* no debe tumbar el Gateway */ }
+    try { engine.registerVideoAdapter(new HfSpaceVideoAdapter(() => keyPool.identity('huggingface'), undefined, { ffmpegBin: config.ffmpegBin })); registered.push('hf_space'); } catch { /* no debe tumbar el Gateway */ }
   }
   // Stickman: local y gratis. Se registra aunque falte instalarlo (el estado dice qué falta); en pruebas, solo si se pide.
   if (v.enabled.includes('stickman') || (v.enabled.length === 0 && config.nodeEnv !== 'test')) {
