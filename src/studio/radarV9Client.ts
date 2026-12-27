@@ -30,6 +30,14 @@ export interface RadarV9Clip {
   durationSec: number;
   currentTimeSec: number;
   views?: number;
+  /** Radar 10: datos reales y rendimiento frente a lo normal de su cuenta. */
+  likes?: number;
+  comments?: number;
+  hashtags?: string[];
+  audio?: string;
+  outlierRatio?: number;
+  outlierBasis?: string;
+  dataSource?: 'red' | 'pantalla';
   useAsReference: boolean;
   refUpdatedAt: number;
   createdAt: number;
@@ -46,7 +54,7 @@ export interface RadarV9Scan {
   counters?: RadarV9Counters;
   seenCount?: number;
   interceptedTotal?: number;
-  topOutliers?: Array<{ id: string; author: string; platform: string; views: number; outlierScore: number; url?: string }>;
+  topOutliers?: Array<{ id: string; author: string; platform: string; views: number; outlierScore: number; url?: string; ratio?: number; basis?: string }>;
   trendingAudios?: Array<{ label: string; count: number }>;
   hashtags?: Array<{ tag: string; count: number }>;
   updatedAt?: number;

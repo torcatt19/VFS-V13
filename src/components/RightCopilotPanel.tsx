@@ -15,6 +15,7 @@ interface RightCopilotPanelProps {
   busy: boolean;
   onQuickAction: (actionId: CopilotQuickActionId) => void;
   onSendPrompt: (text: string) => void;
+  onClose: () => void;
 }
 
 const QUICK_ACTIONS: Array<{
@@ -34,6 +35,7 @@ export function RightCopilotPanel({
   busy,
   onQuickAction,
   onSendPrompt,
+  onClose,
 }: RightCopilotPanelProps) {
   const [draft, setDraft] = useState('');
 
@@ -53,7 +55,7 @@ export function RightCopilotPanel({
           <Sparkles className="w-4 h-4 text-vf-accent" />
           <h2 className="text-vf-base font-bold text-white">Copiloto de Edición</h2>
         </div>
-        <span className="text-vf-2xs font-mono text-vf-muted">Edición guiada</span>
+        <button type="button" onClick={onClose} aria-label="Ocultar el copiloto" title="Ocultar" className="w-7 h-7 rounded text-vf-muted hover:text-white hover:bg-white/10 cursor-pointer">×</button>
       </div>
 
       {/* Quick 1-Click Creator Buttons */}

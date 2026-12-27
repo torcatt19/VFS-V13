@@ -904,6 +904,7 @@ export class RenderEngine {
             fileName: rendered.fileName,
             sizeBytes: rendered.sizeBytes,
             sfxMixedCount: rendered.sfxMixedCount,
+            ...(rendered.musicFallback ? { musicFallback: true } : {}),
             probedAudioMs: rendered.probedAudioMs,
             totalDurationSec: check.totalDurationSec,
             downloadUrl,

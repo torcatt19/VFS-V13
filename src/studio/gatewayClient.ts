@@ -1392,3 +1392,326 @@ export async function produceAutoM4(
     downloadUrl: res.job.outputUrl || res.job.result?.downloadUrl,
   };
 }
+
+
+/* /* -------------------------------------------------------------------------- */
+/* Video Remix Pro v2: escenas, audio, ganchos, reencuadre, lotes y memoria   */
+/* -------------------------------------------------------------------------- */
+
+export type ReframePreset =
+  | 'original'
+  | '9:16_blur'
+  | '9:16_crop'
+  | '1:1_blur'
+  | '1:1_crop'
+  | '16:9_blur'
+  | '16:9_crop';
+
+export interface SourceProbeMetadata {
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string;
+  audioCodec: string | null;
+  hasAudio: boolean;
+  audioChannels: number;
+  sampleRate: number | null;
+  bitrateKbps: number;
+  fileSizeBytes: number;
+  formatName: string;
+}
+
+export interface AudioInterval {
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+}
+
+export interface AudioActivitySummary {
+  hasAudio: boolean;
+  meanVolumeDb: number | null;
+  maxVolumeDb: number | null;
+  silenceCount: number;
+  totalSilenceSec: number;
+  speechRatio: number;
+  silences: AudioInterval[];
+  speechSegments: AudioInterval[];
+}
+
+export interface RemixTranscript {
+  provider: string;
+  model: string;
+  language: string;
+  text: string;
+  hook: string;
+  segments: Array<{ start?: number; end?: number; text: string }>;
+  transcribedAt: string;
+}
+
+export interface RemixSceneItem {
+  id: string;
+  index: number;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  frameAssetId: string;
+  frameUrl: string;
+  visualDescription: string;
+  mainAction: string;
+  shotType: string;
+  cameraMovement: string;
+  environment: string;
+  mood: string;
+  narrativeUtility: string;
+  analysisSource: 'ffmpeg_only' | 'ffmpeg_ai';
+  highlightScore: number;
+  highlightLabel: 'Gancho viral' | 'Alto impacto' | 'Útil' | 'Relleno';
+  scoreReasons: string[];
+  silenceRatio: number;
+  isRecommendedHook: boolean;
+}
+
+export interface SourceAnalysisResult {
+  sourceAssetId: string;
+  sourceUrl: string;
+  metadata: SourceProbeMetadata;
+  scenes: RemixSceneItem[];
+  analysisMode: 'ffmpeg_only' | 'ffmpeg_ai';
+  notes: string;
+  analyzedAt: string;
+  audioSummary: AudioActivitySummary;
+  highlights: string[];
+  transcript?: RemixTranscript | null;
+}
+
+export interface ExtractedRemixClip {
+  id: string;
+  assetId: string;
+  url: string;
+  sourceAssetId: string;
+  label: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+  fileSizeBytes: number;
+  reframe: ReframePreset;
+  normalizedAudio: boolean;
+  speed: number;
+  snappedToSilence: boolean;
+  provenanceNote: string;
+  createdAt: string;
+}
+
+export interface RemixSessionSummary {
+  sourceAssetId: string;
+  sourceUrl: string;
+  durationSec: number;
+  sceneCount: number;
+  clipCount: number;
+  hasTranscript: boolean;
+  topHighlightScore: number;
+  updatedAt: string;
+}
+
+export interface RemixSessionManifest {
+  version: 2;
+  sourceAssetId: string;
+  licenseId: string;
+  analysis: SourceAnalysisResult | null;
+  clips: ExtractedRemixClip[];
+  transcript: RemixTranscript | null;
+  updatedAt: string;
+}
+
+export interface ClipExtractOptions {
+  reframe?: ReframePreset;
+  normalizeAudio?: boolean;
+  speed?: number;
+  snapToSilence?: boolean;
+  includeAudio?: boolean;
+}
+
+export interface ScriptMatchEntry {
+  sceneIndex: number;
+  sceneText: string;
+  recommendedAction: 'reutilizar_fragmento' | 'generar_escena' | 'animar_recurso' | 'auto';
+  matchedClipId: string | null;
+  matchedClipUrl: string | null;
+  matchedSceneId: string | null;
+  recommendedRoute: 'video' | 'ai' | 'ai_image' | 'stock' | 'text' | 'auto';
+  reason: string;
+  gapDescription: string | null;
+}
+
+export interface ScriptMatchResult {
+  source: 'ai' | 'rules';
+  continuityNote: string;
+  matches: ScriptMatchEntry[];
+  sceneOverrides: Array<{ kind: string; url?: string; prompt?: string; query?: string } | null>;
+}
+
+/**
+ * Descarga un recurso autenticado del Gateway (imagen, fotograma o vídeo) enviando el token en cabecera.
+ * Nunca incrusta el token en la URL. Quien llame debe revocar la URL con URL.revokeObjectURL.
+ */
+export async function fetchMediaObjectUrl(
+  cfg: GatewayConfig,
+  urlOrPath: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const base = normalizeGatewayBaseUrl(cfg.baseUrl);
+  const fullUrl = /^https?:\/\//i.test(urlOrPath)
+    ? urlOrPath
+    : `${base}${urlOrPath.startsWith('/') ? '' : '/'}${urlOrPath}`;
+  const baseOrigin = new URL(base).origin;
+  const targetOrigin = new URL(fullUrl).origin;
+  const headers = new Headers();
+  if (targetOrigin === baseOrigin && cfg.token.trim()) {
+    headers.set('Authorization', `Bearer ${cfg.token.trim()}`);
+  }
+  const res = await fetch(fullUrl, { headers, signal, credentials: 'omit' });
+  if (!res.ok) {
+    throw new Error(`No se pudo cargar el recurso (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function listRemixSessions(cfg: GatewayConfig): Promise<RemixSessionSummary[]> {
+  const res = await gwFetch<{ ok: boolean; sessions: RemixSessionSummary[] }>(
+    cfg,
+    '/v1/media/uploads/remixes',
+    { method: 'GET' },
+    15000,
+  );
+  return Array.isArray(res.sessions) ? res.sessions : [];
+}
+
+export async function loadRemixSession(
+  cfg: GatewayConfig,
+  assetId: string,
+): Promise<RemixSessionManifest> {
+  const res = await gwFetch<{ ok: boolean; session: RemixSessionManifest }>(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/remix`,
+    { method: 'GET' },
+    20000,
+  );
+  return res.session;
+}
+
+export async function analyzeVideoScenes(
+  cfg: GatewayConfig,
+  assetId: string,
+  opts: { threshold?: number; maxScenes?: number; useAi?: boolean; objective?: string } = {},
+): Promise<SourceAnalysisResult> {
+  const res = await gwFetch<{ ok: boolean; analysis: SourceAnalysisResult }>(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/analyze-scenes`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    },
+    120000,
+  );
+  return res.analysis;
+}
+
+export async function transcribeRemixSource(
+  cfg: GatewayConfig,
+  assetId: string,
+): Promise<RemixTranscript> {
+  const res = await gwFetch<{ ok: boolean; transcript: RemixTranscript }>(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/transcribe`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+    120000,
+  );
+  return res.transcript;
+}
+
+export async function extractRemixClip(
+  cfg: GatewayConfig,
+  assetId: string,
+  opts: { startSec: number; endSec: number; label?: string } & ClipExtractOptions,
+): Promise<ExtractedRemixClip> {
+  const res = await gwFetch<{ ok: boolean; clip: ExtractedRemixClip }>(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/extract-clip`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    },
+    120000,
+  );
+  return res.clip;
+}
+
+export async function extractRemixBatch(
+  cfg: GatewayConfig,
+  assetId: string,
+  opts: {
+    ranges: Array<{ startSec: number; endSec: number; label?: string }>;
+  } & ClipExtractOptions,
+): Promise<ExtractedRemixClip[]> {
+  const res = await gwFetch<{ ok: boolean; clips: ExtractedRemixClip[] }>(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/extract-batch`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    },
+    180000,
+  );
+  return Array.isArray(res.clips) ? res.clips : [];
+}
+
+export async function autoHighlightRemix(
+  cfg: GatewayConfig,
+  assetId: string,
+  opts: { count?: number } & ClipExtractOptions = {},
+): Promise<{
+  analysis: SourceAnalysisResult;
+  clips: ExtractedRemixClip[];
+  sceneOverrides: Array<{ kind: 'video'; url: string }>;
+}> {
+  return gwFetch(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/auto-highlight`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    },
+    180000,
+  );
+}
+
+export async function matchScriptToRemix(
+  cfg: GatewayConfig,
+  assetId: string,
+  opts: {
+    sceneTexts: string[];
+    scenes: RemixSceneItem[];
+    clips: ExtractedRemixClip[];
+    objective?: string;
+  },
+): Promise<ScriptMatchResult> {
+  return gwFetch<{ ok: boolean } & ScriptMatchResult>(
+    cfg,
+    `/v1/media/uploads/${encodeURIComponent(assetId)}/match-script`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    },
+    90000,
+  );
+}

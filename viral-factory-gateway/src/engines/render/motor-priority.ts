@@ -1,3 +1,5 @@
+import { OptimalProviderRouter } from "./provider-router.js";
+
 export type UnifiedSceneRole = 'hook_impact' | 'explanatory_stickman' | 'context_support';
 
 export interface MotorCandidate {
@@ -29,10 +31,11 @@ export function rankVideoMotors(options: {
 }): MotorCandidate[] {
   const budget = typeof options.budgetUsd === 'number' ? options.budgetUsd : 0;
   const blocked = options.blockedMotorIds ?? new Set<string>();
+  const router = (options as { router?: OptimalProviderRouter }).router;
   const preferred = new Set((options.preferredIds ?? []).map((s) => s.toLowerCase()));
 
   return DEFAULT_VIDEO_PRIORITY
-    .filter((m) => !blocked.has(m.id))
+    .filter((m) => !blocked.has(m.id) && (!router || router.isAvailable(m.id)))
     .filter((m) => (budget <= 0 ? !m.requiresPaidBudget : true))
     .map((m) => ({
       ...m,

@@ -94,7 +94,7 @@ test('sin visión disponible -> usedAi false', async () => {
   assert.equal(r.score, 100);
 });
 
-test('visión: un problema high aparece con su fix; score = media 50/50', async () => {
+test('visión: un problema high aparece con su fix; resta más que la media 50/50', async () => {
   const llm = fakeLlm({ frames: [
     { scene: 0, score: 90, issues: [] },
     { scene: 1, score: 40, issues: [{ kind: 'unreadable_text', severity: 'high', fix: 'new_prompt', detail: 'texto ilegible' }] },
@@ -109,7 +109,7 @@ test('visión: un problema high aparece con su fix; score = media 50/50', async 
   assert.equal(r.evidence.lufs, -16);
   assert.equal(r.evidence.durationSec, 9);
   // técnica 90, visión media 70 -> 80
-  assert.equal(r.score, 80);
+  assert.equal(r.score, 75);
   assert.equal(r.passed, true);
   const issue = r.issues.find((i) => i.kind === 'unreadable_text');
   assert.deepEqual(issue && [issue.scene, issue.severity, issue.fix], [1, 'high', 'new_prompt']);
@@ -228,4 +228,31 @@ test('reglas: pantalla verde y arranque quieto son graves; la misma quietud en o
   const t = technicalScore({ clipFlags: [['low_motion'], ['green_screen'], ['low_motion'], ['dark_flash']], expectedSec: 10 });
   assert.deepEqual(t.issues.map((i) => i.severity), ['high', 'high', 'medium', 'medium']);
   assert.equal(t.score, 100 - 25 - 25 - 10 - 15);
+});
+
+test('con mosaico se miran las 15 escenas, no 8, y cada llamada conoce la historia completa', async () => {
+  const scenes = Array.from({ length: 15 }, (_, i) => ({ text: `frase ${i} del pueblo maldito`, durationSec: 4 }));
+  const llm = fakeLlm({ frames: scenes.map((_, scene) => ({ scene, score: 95, issues: [] })) });
+  const users: string[] = [];
+  const json = llm.json.bind(llm);
+  const eye = { ...llm, visionBatch: 4, json: async (p: never) => { users.push((p as { user: string }).user); return json(p); } } as unknown as AgentLlm;
+  const r = await inspectVideo(eye, baseInput({ scenes }) as never, fakeProbe({ async duration() { return 60; } }));
+  assert.equal(r.evidence.framesChecked, 15);
+  assert.equal(users.length, 4);
+  assert.ok(users.every((u) => u.includes('frase 0 del pueblo maldito') && u.includes('frase 14')));
+});
+
+test('una media alta no tapa las escenas malas: tres fuera de la historia suspenden el vídeo', async () => {
+  const scenes = Array.from({ length: 15 }, (_, i) => ({ text: `frase ${i}`, durationSec: 4 }));
+  const off = [{ kind: 'off_topic', severity: 'high', fix: 'new_prompt', detail: 'parece de otro vídeo' }];
+  const llm = fakeLlm({ frames: scenes.map((_, scene) => ({ scene, score: scene > 11 ? 30 : 95, issues: scene > 11 ? off : [] })) });
+  const r = await inspectVideo({ ...llm, json: llm.json, visionBatch: 4 } as unknown as AgentLlm, baseInput({ scenes }) as never, fakeProbe({ async duration() { return 60; } }));
+  assert.equal(r.score, 64);
+  assert.equal(r.passed, false);
+});
+
+test('sin mosaico, las escenas que no caben en la revisión se dicen', async () => {
+  const scenes = Array.from({ length: 15 }, (_, i) => ({ text: `frase ${i}`, durationSec: 4 }));
+  const r = await inspectVideo(fakeLlm({ frames: scenes.map((_, scene) => ({ scene, score: 95, issues: [] })) }), baseInput({ scenes }) as never, fakeProbe({ async duration() { return 60; } }));
+  assert.ok(r.evidence.notes?.some((n) => /7 de 15 escenas no se miraron/.test(n)));
 });

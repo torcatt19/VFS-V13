@@ -133,7 +133,7 @@ export class JobStore {
   }
 
   listByLicense(licenseId: string, opts?: { engine?: EngineId; kind?: GatewayJobKind; limit?: number }): GatewayJob[] {
-    const limit = Math.max(1, Math.min(200, opts?.limit || 50));
+    const limit = Math.max(1, Math.min(1000, opts?.limit || 50));
     const out: GatewayJob[] = [];
     for (const job of this.jobs.values()) {
       if (job.licenseId !== licenseId) continue;

@@ -142,3 +142,26 @@ test('director/brief: texto mixto con IA -> la narración se pule por polishScri
     await app.close();
   }
 });
+
+test('las negritas pegadas de un chat no llegan a la voz ni a los subtítulos', async () => {
+  const { sanitizeNarrationText } = await import('../engines/render/narration-sanitize.js');
+  assert.equal(sanitizeNarrationText('**Hay alguien sentado en la cama.** Y tiene su `rostro`. Sigue #misterio y @mi_cuenta.'), 'Hay alguien sentado en la cama. Y tiene su rostro. Sigue #misterio y @mi_cuenta.');
+});
+
+test('con instrucciones: /interpret avisa sin IA, y las escenas ya separadas no se vuelven a filtrar ni se descuadran', async () => {
+  setAgentLlmForTests(noLlm);
+  const { app } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100` }));
+  try {
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: H, payload });
+    assert.equal((await post('/v1/director/interpret', { text: 'corto' })).statusCode, 400);
+    assert.equal((await post('/v1/director/interpret', { text: OWNER })).json().code, 'brief_unreadable');
+    const labeled = await post('/v1/director/interpret', { text: 'Voz: Nadie sube al faro de noche.\nSe ve: un faro' });
+    assert.equal(labeled.json().brief.scenes[0].show, 'un faro');
+    const plan = await post('/v1/director/brief', { purpose: 'viral', platform: 'vertical', briefScenes: [{ say: 'Mostrar tu casa a un desconocido da miedo.', show: 'una puerta' }, { say: 'Yo lo hice una vez y aprendí esto.', show: 'un salón' }] });
+    assert.equal(plan.statusCode, 200, plan.body);
+    assert.equal(plan.json().sceneTexts.length, 2);
+  } finally {
+    setAgentLlmForTests(null);
+    await app.close();
+  }
+});

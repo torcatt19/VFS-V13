@@ -6,6 +6,34 @@
       "file": "773446d3-81ac-4b00-9416-bb858f7947fd.png",
       "mode": "auto",
       "enabled": true
+    },
+    {
+      "id": "comicron_vfs_03",
+      "name": "Comicron (Rig & Crónica)",
+      "file": "comicron_vfs_03.png",
+      "mode": "auto",
+      "enabled": true
+    },
+    {
+      "id": "valeria_vfs_01",
+      "name": "Valeria (Crónica & Contexto)",
+      "file": "valeria_vfs_01.png",
+      "mode": "pause_side",
+      "enabled": true
+    },
+    {
+      "id": "mateo_vfs_02",
+      "name": "Mateo (Análisis & Campo)",
+      "file": "mateo_vfs_02.png",
+      "mode": "walk_across",
+      "enabled": true
+    },
+    {
+      "id": "char_1797848553055",
+      "name": "4aa372c2-d910-448b-a5fd-4fc1cee0bea9",
+      "file": "4aa372c2-d910-448b-a5fd-4fc1cee0bea9.png",
+      "mode": "auto",
+      "enabled": false
     }
   ]
 }

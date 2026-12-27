@@ -37,11 +37,16 @@ export function extractContextKeywords(text: string): string[] {
   return [...new Set(tokens)].slice(0, 24);
 }
 
+/** Carpeta de los índices de clips ya usados. Las pruebas la cambian para no tocar la del usuario. */
+export function assetIndexDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env.VF_ASSET_INDEX_DIR?.trim() || path.join(process.cwd(), 'data');
+}
+
 export class AssetReuseLibrary {
   private readonly indexFile: string;
   private entries: IndexedAssetEntry[] = [];
 
-  constructor(dataDir = path.join(process.cwd(), 'data')) {
+  constructor(dataDir = assetIndexDir()) {
     this.indexFile = path.join(dataDir, 'asset-context-index.json');
     this.load();
   }
@@ -53,6 +58,8 @@ export class AssetReuseLibrary {
         if (Array.isArray(raw)) {
           this.entries = raw
             .filter((e) => e && typeof e.url === 'string' && typeof e.localPath === 'string')
+            // Los clips viven en una carpeta temporal: los que ya se borraron solo quitaban sitio a los útiles.
+            .filter((e) => fs.existsSync(e.localPath))
             .map((e) => ({
               ...e,
               keywords: Array.isArray(e.keywords) ? e.keywords.filter((k: string) => !STOPWORDS.has(String(k).toLowerCase())) : [],

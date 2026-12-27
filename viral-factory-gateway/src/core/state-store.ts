@@ -213,6 +213,10 @@ export class PersistentStateStore {
     return asset;
   }
 
+  getAsset(id: string): PersistedMediaAsset | undefined {
+    return this.state.assets.find((a) => a.id === id);
+  }
+
   listAssets(licenseId: string, kind?: PersistedMediaAsset['kind'], limit = 60): PersistedMediaAsset[] {
     return this.state.assets
       .filter((a) => a.licenseId === licenseId && (!kind || a.kind === kind))

@@ -70,12 +70,12 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
   const available = (): boolean => agentsEnabled(env) && order.some((p) => usable(p, false));
 
   async function callOnce(
-    provider: string, system: string, user: string, images: LabeledImageInput[] | undefined, timeoutMs: number,
+    provider: string, system: string, user: string, images: LabeledImageInput[] | undefined, timeoutMs: number, long = false,
   ): Promise<{ text: string; model: string }> {
     if (provider === 'cloudflare') {
       const tg = deps.textGen!;
       const model = tg.planningModel;
-      const text = await withTimeout(tg.generate(system, user, { model, temperature: 0.4, timeoutMs, maxTokens: 1700, systemMax: 3000, userMax: 2500 }), timeoutMs);
+      const text = await withTimeout(tg.generate(system, user, { model, temperature: 0.4, timeoutMs, ...(long ? { maxTokens: 4096, systemMax: 6000, userMax: 8000 } : { maxTokens: 1700, systemMax: 3000, userMax: 2500 }) }), timeoutMs);
       return { text, model };
     }
     const res = await withTimeout(deps.router!.complete({
@@ -96,7 +96,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
     quota: () => { try { return deps.textGen?.remaining(); } catch { return undefined; } },
     async json<T>(p: {
       system: string; user: string; validate: (raw: unknown) => T | null;
-      images?: LabeledImageInput[]; providers?: string[]; timeoutMs?: number;
+      images?: LabeledImageInput[]; providers?: string[]; timeoutMs?: number; long?: boolean;
       trace?: AgentTrace;
     }): Promise<{ data: T; meta: AgentCallMeta } | null> {
       const tr = p.trace;
@@ -118,7 +118,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
         const panels = images;
         try {
           images = [await deps.mosaic(panels)];
-          userText += `\n\nLos ${panels.length} fotogramas van unidos en UNA sola imagen, en paneles de izquierda a derecha y de arriba abajo: ${panels.map((im, i) => `panel ${i + 1} = ${im.label}`).join('; ')}. Cada panel cuenta como una imagen (framesSeen = número de paneles que ves). Júzgalos por separado.`;
+          userText += `\n\nLos ${panels.length} fotogramas van unidos en UNA sola imagen, en paneles de izquierda a derecha y de arriba abajo: ${panels.map((im, i) => `panel ${i + 1} = ${im.label}`).join('; ')}. Cada panel cuenta como una imagen (framesSeen = número de paneles que ves). Júzgalos por separado: la división en paneles la hacemos nosotros para enviarlos juntos, no es un collage ni un defecto.`;
         } catch { images = panels; userText = p.user; }
       }
       const base = withImages ? visionOrder : order;
@@ -130,7 +130,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
         let r: { text: string; model: string };
         try {
           const cap = withImages && idx < candidates.length - 1 ? VISION_ATTEMPT_MS : timeoutMs;
-          r = await callOnce(provider, p.system, userText, images, Math.min(cap, timeoutMs, left()));
+          r = await callOnce(provider, p.system, userText, images, Math.min(cap, timeoutMs, left()), p.long);
         } catch {
           continue; // primera llamada: cupo, red o timeout -> siguiente proveedor
         }
@@ -143,7 +143,7 @@ export function createAgentLlm(deps: { textGen?: TextGen; router?: AgentRouter; 
           if (left() <= 0) return finishRules('Sin tiempo para reparar: reglas');
           const fix = `${userText}\n\nTu respuesta anterior no fue JSON válido o no cumplía el esquema. Responde SOLO con el JSON corregido, sin texto adicional.`;
           try {
-            r = await callOnce(provider, p.system, fix, images, Math.min(timeoutMs, left()));
+            r = await callOnce(provider, p.system, fix, images, Math.min(timeoutMs, left()), p.long);
             data = p.validate(extractJson(r.text));
           } catch { data = null; }
           if (data === null) return finishRules('Respuesta de IA inválida: reglas');

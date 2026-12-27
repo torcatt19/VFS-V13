@@ -50,7 +50,9 @@ test('Producción local: rechaza guion vacío o demasiado largo; con muchas idea
 test('Producción local: un solo pedido produce un MP4 real, sin IA (se omite sin ffmpeg)', async (t) => {
   if (spawnSync('ffmpeg', ['-version']).status !== 0) return t.skip('ffmpeg no disponible');
   const cfg = loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: 'vf_local_prod_tok:pro:100' });
-  const { app } = await buildGatewayApp(cfg);
+  const { app, ctx } = await buildGatewayApp(cfg);
+  // Sin Internet: antes esperaba a un archivo público real y a veces no terminaba a tiempo.
+  (ctx.mediaEngine as unknown as { search: unknown }).search = async (p: { query: string }) => ({ cached: false, query: p.query, originalQuery: p.query, total: 0, sourcesQueried: [], items: [] });
   const H = { authorization: 'Bearer vf_local_prod_tok', 'content-type': 'application/json' };
   try {
     const bad = await app.inject({ method: 'POST', url: '/v1/render/produce-local', headers: H, payload: { script: '   ' } });

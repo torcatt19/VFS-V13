@@ -103,7 +103,9 @@ test('Cloudflare (simulado): ruta, token en cabecera, formatos de respuesta, 429
     assert.equal(gen.remaining(), 1);
     mock.seen.mode = '429';
     await assert.rejects(() => gen.generate('tercera imagen'), (e: unknown) => e instanceof CloudflareImageError && e.status === 429 && !String((e as Error).message).includes(CF_SECRET));
-    assert.equal(gen.remaining(), 1, 'la petición fallida devuelve su cupo');
+    assert.equal(gen.quota.remaining(), 1, 'la petición fallida devuelve su cupo');
+    assert.equal(gen.remaining(), 0, 'tras un 429 no se insiste durante un rato');
+    (gen as unknown as { blockedUntil: number }).blockedUntil = 0; // pasa el rato de espera
     mock.seen.mode = 'junk';
     await assert.rejects(() => gen.generate('cuarta imagen'), /no es una imagen/);
     mock.seen.mode = 'ok';
@@ -165,7 +167,7 @@ test('Gateway: capacidades y escalera auto con GPU simulada rota + imagen IA sim
     assert.equal(job.status, 'completed', job.error);
     const src = job.result.sceneSources as Array<{ used: string; requested: string; attempts?: Array<{ step: string; ok: boolean }>; fallbackReason?: string }>;
     assert.deepEqual(src.map((s) => s.used), ['ai_image', 'ai_image', 'text', 'text'], JSON.stringify(src));
-    assert.deepEqual(src[0].attempts?.map((a) => `${a.step}:${a.ok}`), ['ai_video:false', 'ai_image:true']);
+    assert.deepEqual(src[0].attempts?.map((a) => `${a.step}:${a.ok}`), ['ai_video:false', 'stock:false', 'ai_image:true']);
     assert.deepEqual(src[2].attempts?.map((a) => a.step), ['ai_video', 'stock'], 'sin cupo no se intenta la imagen IA');
     assert.match(String(src[2].fallbackReason), /modo automático/);
     assert.equal(job.result.aiUsed, false, 'ninguna escena fue vídeo generativo');

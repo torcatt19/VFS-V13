@@ -19,7 +19,9 @@ export type ToolCapability =
   | 'interpolate_video'
   | 'upscale_image'
   | 'transcribe_audio'
-  | 'acquire_media';
+  | 'acquire_media'
+  | 'analyze_scenes'
+  | 'extract_clip';
 
 export type AgentRole = 'guionista' | 'director' | 'productor' | 'calidad' | 'investigador';
 export type ToolRuntimeKind = 'gateway_engine' | 'ffmpeg' | 'local_cli' | 'hf_space' | 'internal';
@@ -135,6 +137,24 @@ export const TOOL_MANIFESTS: ToolManifest[] = [
     whenNot: 'Contenido sin licencia clara: se descarta y se informa.',
     instructions: 'Solo descarga licencias que permiten reutilizar (licencias propias de Pexels/Pixabay/Unsplash/Coverr, dominio público, CC0, CC BY, CC BY-SA). Evita duplicados por huella SHA-256 y guarda autor, fuente, licencia y atribución junto a cada archivo.',
     evidence: 'simulado', evidenceNote: 'Probado con respuestas simuladas de las fuentes; en tu PC usa tus claves reales.',
+  },
+  {
+    id: 'source_remix', name: 'Video Remix Pro: escenas, silencios, ganchos, reencuadre 9:16 y lotes', repo: 'https://github.com/FFmpeg/FFmpeg',
+    license: 'LGPL-2.1+ (FFmpeg) / código de VFS', commercialUse: 'yes',
+    category: 'enhance_video', capabilities: ['analyze_scenes', 'extract_clip'], agents: ['director', 'calidad', 'investigador'],
+    runtime: { kind: 'ffmpeg' },
+    requirements: { cpu: 'bajo (≈1–5 s según duración)', ram: '~200 MB', gpu: 'no', disk: 'temporal en uploads/', network: false }, cost: 'gratis',
+    inputs: {
+      video: { type: 'file', required: true, accept: ['.mp4', '.webm'], help: 'Vídeo fuente subido al Gateway (/v1/media/uploads/…).' },
+      threshold: { type: 'number', min: 0.08, max: 0.85, help: 'Sensibilidad de detección de corte de escena (por defecto 0.28).' },
+      startSec: { type: 'number', min: 0, max: 3600, help: 'Inicio del recorte en segundos.' },
+      endSec: { type: 'number', min: 0.25, max: 3600, help: 'Fin del recorte en segundos.' },
+    },
+    output: 'video',
+    whenToUse: 'Reutilizar un vídeo MP4 existente: detectar cortes visuales y silencios, puntuar ganchos virales, transcribir (aiEngine/whisper_space), recortar en lote con reencuadre 9:16 blur y loudnorm -14 LUFS, y vincular al guion del Director.',
+    whenNot: 'Archivos sin pista de vídeo válida o cuando se desea generar material 100 % desde cero.',
+    instructions: 'Se ejecuta vía POST /v1/media/uploads/:assetId/analyze-scenes, /extract-clip y /match-script. Los clips resultantes se registran en stateStore y entran como sceneOverrides en /v1/director/produce.',
+    evidence: 'real', evidenceNote: 'Probado con FFmpeg y Fastify inject en Linux (source-remix.test.ts).',
   },
 ];
 

@@ -93,7 +93,7 @@ export function colorStats(raw: Buffer): { green: number; darkShare: number; fra
   return { green, darkShare: frames ? dark / frames : 0, frames };
 }
 
-export async function assessClip(file: string, opts: { ffmpegBin?: string; timeoutMs?: number } = {}): Promise<ClipQcReport> {
+export async function assessClip(file: string, opts: { ffmpegBin?: string; timeoutMs?: number; sceneKind?: string } = {}): Promise<ClipQcReport> {
   const checkedAt = new Date().toISOString();
   const timeout = opts.timeoutMs ?? 60_000;
   let bins: Bins;
@@ -182,7 +182,7 @@ export async function assessClip(file: string, opts: { ffmpegBin?: string; timeo
   if (metrics.durationSec < QC_THRESHOLDS.minDurationSec) flags.push('too_short');
   if (metrics.blackRatio >= QC_THRESHOLDS.blackRatio || metrics.meanLuma < QC_THRESHOLDS.meanLumaBlack) flags.push('mostly_black');
   if (metrics.freezeRatio >= QC_THRESHOLDS.freezeRatio) flags.push('static');
-  else if (metrics.motionScore < QC_THRESHOLDS.lowMotion) flags.push('low_motion');
+  else if (metrics.motionScore < QC_THRESHOLDS.lowMotion && String(opts.sceneKind || '').toLowerCase() !== 'stickman') flags.push('low_motion');
   if (color.green >= QC_THRESHOLDS.greenRatio) flags.push('green_screen');
   if (color.frames >= 4 && color.darkShare >= QC_THRESHOLDS.darkShareMin && color.darkShare <= QC_THRESHOLDS.darkShareMax) flags.push('dark_flash');
   return { ok: flags.length === 0, flags, metrics, checkedAt };

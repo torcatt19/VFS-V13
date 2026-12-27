@@ -22,9 +22,11 @@ export const THUMB_LIMITS = { maxBytes: MAX_THUMB_BYTES, timeoutMs: THUMB_TIMEOU
 const VISION_TIMEOUT_MS = 12_000;
 
 const SYSTEM = [
-  'Eres el editor visual de un vídeo vertical corto. Recibes una frase de la narración y varias miniaturas numeradas (panel 1, panel 2…).',
+  'Eres el editor visual de un vídeo corto. Recibes una frase de la narración y varias miniaturas numeradas (panel 1, panel 2…).',
   'Pregunta: ¿qué panel cuenta esta frase a alguien que la oye? Debe MOSTRAR lo que dice la frase (la acción, el objeto y el lugar), no solo compartir una palabra.',
   'Rechaza animales, objetos o lugares que solo comparten una palabra con la frase (p. ej. un acuario o un perro bebiendo de un cuenco para "bebe un vaso de agua"). Rechaza también imágenes con texto grande, marcas de agua, logotipos o pantallas de interfaz.',
+  'Si recibes la historia completa, el panel debe poder pertenecer a ESE vídeo: mismo tipo de lugar, época, hora del día y tono. Rechaza lo que parezca de otro vídeo (luces de neón o un metro moderno en un pueblo antiguo, una escena alegre en un relato de terror, un cuadro o dibujo en una historia realista).',
+  'Si la frase dice una hora concreta, rechaza cualquier panel con un reloj que marque otra.',
   'Si la frase es abstracta (una sensación, un plazo, un resultado), acepta la imagen que mejor evoque esa idea con personas o situaciones reales (p. ej. alguien activo y contento para "notarás la energía"); no exijas que se vea literalmente.',
   'Responde SOLO con JSON: {"best":1-N o 0,"score":0-100,"reason":"motivo breve en español"}. best 0 si ningún panel sirve. score = lo bien que el panel elegido cuenta la frase.',
 ].join('\n');
@@ -52,6 +54,8 @@ export async function pickByLooking(
   deps: { llm: AgentLlm; fetchImage: (url: string) => Promise<Buffer>; toJpeg: (b: Buffer) => Promise<Buffer>; timeoutMs?: number; thumbTimeoutMs?: number },
   narration: string,
   candidates: PickCandidate[],
+  /** Guion completo: sin él solo se juzga la frase suelta y se cuelan imágenes de otro ambiente. */
+  story?: string,
 ): Promise<VisualPick | null> {
   try {
     if (deps.llm.canUse && !deps.llm.canUse('gemini', true)) return null;
@@ -70,7 +74,7 @@ export async function pickByLooking(
     if (!valid.length) return null;
     const res = await deps.llm.json({
       system: SYSTEM,
-      user: `Frase de la narración: «${narration.slice(0, 300)}»\nHay ${valid.length} paneles. ¿Cuál la cuenta mejor?`,
+      user: `${story && story.trim() !== narration.trim() ? `Historia completa (contexto): «${story.slice(0, 1200)}»\n` : ''}Frase de la narración: «${narration.slice(0, 420)}»\nHay ${valid.length} paneles. ¿Cuál la cuenta mejor?`,
       validate: validate(valid.length),
       images: valid.map((v, i) => ({ label: `panel ${i + 1}`, base64: v.jpg.toString('base64'), mimeType: 'image/jpeg' })),
       providers: ['gemini'],

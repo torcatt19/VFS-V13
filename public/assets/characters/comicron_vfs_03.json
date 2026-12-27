@@ -1,0 +1,79 @@
+{
+  "id": "comicron_vfs_03",
+  "name": "Comicron (Rig & Crónica)",
+  "mode": "generative",
+  "animateInScenes": true,
+  "defaultAudioMode": "voice_and_sfx",
+  "referenceImageUrl": "/v1/media/uploads/comicron_anchor.png",
+  "identityPrompt": "same stylized character from comicron rig, natural candid framing, full depth of field, clean texture, no studio lighting, no watermark",
+  "negativePrompt": "cartoon, anime, stickman, neon, traffic, modern city skyline, text overlay, logo",
+  "variants": {
+    "chronicle": "dark slate coat, archival documentary tone, medium shot",
+    "rig_motion": "clean rig silhouette, crisp contrast, subtle camera drift"
+  },
+  "templates": [
+    {
+      "id": "comicron_chronicle_916",
+      "label": "Crónica · Rig y contexto (9:16)",
+      "niche": "documentary_history",
+      "variantKey": "chronicle",
+      "aspect": "9:16",
+      "mood": "warm_film",
+      "visualBriefTemplate": "Secuencia con {{characterName}} ({{variantPrompt}}), transiciones limpias y cierre sobrio, sin texto ni marcas.",
+      "sceneBeats": [
+        "establishing",
+        "evidence",
+        "aftermath",
+        "closing"
+      ]
+    }
+  ],
+  "rigManifest": {
+    "dir": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_rigs\\comicron_vfs_03",
+    "entry": "rig.js",
+    "props": "props.js",
+    "anchorUploadPath": "/v1/media/uploads/comicron_anchor.png",
+    "allowHybridAiVideo": true
+  },
+  "storyCatalog": {
+    "defaultVoiceId": "ZDVxIpoLEbnrGgDlyJil",
+    "narrationTone": "crónica sobria, ritmo directo, sin muletillas ni relleno",
+    "continuityRules": [
+      "Mantener el mismo arco de causa-efecto entre escenas",
+      "No contradecir la época o el escenario fijado en la escena 1",
+      "Evitar texto incrustado o marcas en el plano"
+    ],
+    "arcs": [
+      {
+        "id": "chronicle_investigation",
+        "title": "Crónica · Caso y revelación",
+        "beats": [
+          {
+            "role": "hook",
+            "goal": "Hecho concreto o anomalía inicial"
+          },
+          {
+            "role": "evidence",
+            "goal": "Dato, documento o testigo clave"
+          },
+          {
+            "role": "turning_point",
+            "goal": "El detalle que cambia la lectura"
+          },
+          {
+            "role": "closing",
+            "goal": "Consecuencia verificable y cierre seco"
+          }
+        ]
+      }
+    ],
+    "videoTypePreset": "resumen",
+    "stickmanRole": "hook_impact",
+    "repoRoot": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_stickman_repo\\free_stick_man_video_skill"
+  },
+  "stickmanRepo": {
+    "repoDir": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_stickman_repo\\free_stick_man_video_skill",
+    "skillDir": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_stickman_repo\\free_stick_man_video_skill",
+    "enabled": true
+  }
+}

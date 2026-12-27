@@ -1,4 +1,4 @@
-﻿import { planGatewayCharacterOverlays, planCharacterOverlays, decideCharacterFallback, type CharacterPlanReport } from '../engines/render/character-overlay-bridge.js';
+import { planGatewayCharacterOverlays, planCharacterOverlays, decideCharacterFallback, type CharacterPlanReport } from '../engines/render/character-overlay-bridge.js';
 import { fileURLToPath } from 'node:url';
 import { generateLocalSdImage, resolveLocalSdPaths } from '../engines/render/local-sd-image.js';
 import { execFile } from 'node:child_process';
@@ -30,7 +30,7 @@ import { sanitizeNarrationText } from '../engines/render/narration-sanitize.js';
 import { ensureTempDirs, LOCAL_UPLOAD_DIR, resolveSafeFile } from '../engines/render/ffmpeg-local.js';
 import { CloudflareImageGenerator, CF_PROTOCOL_SOURCE } from '../engines/render/image-gen-cloudflare.js';
 import { chooseLayout, parallaxVariantFor, renderParallaxClip } from '../engines/render/parallax.js';
-import { AssetReuseLibrary } from '../engines/render/asset-reuse-library.js';
+import { AssetReuseLibrary, assetIndexDir } from '../engines/render/asset-reuse-library.js';
 import { isQuotaOrZeroGpuError, motorWeightByName } from '../engines/render/motor-priority.js';
 import { analyzeImage, QC_FLAG_TEXT, type ImageQc } from '../engines/render/image-qc.js';
 import { estimateDepth } from '../engines/render/depth-estimator.js';
@@ -61,13 +61,19 @@ import { applySceneStyle, sanitizeAudioMix } from '../engines/render/scene-style
 import { activityBus } from '../engines/agents/activity-bus.js';
 import { getAgentLlm } from '../engines/agents/agent-runtime.js';
 import { createToJpeg, pickByLooking, THUMB_LIMITS } from '../engines/render/visual-picker.js';
+import { localMusicUrl, MUSIC_ASSET_DIRS } from '../engines/media/music-library.js';
+import { hideClockFace } from '../engines/render/story-clock.js';
+import { countedQuota, videoQuota, visionQuota } from '../engines/render/quota-monitor.js';
+import { checkHostRenderGuard } from '../engines/render/quota-monitor.js';
+import { probeLiveAvailability, recordProviderCooldown, runVfsHiveScene } from '../engines/agents/vfs-hive.js';
+import { isSolemnStory } from '../engines/render/story-tone.js';
 import { enhanceAsset } from '../engines/render/free-tools.js';
 import { pickSceneClips } from '../engines/render/scene-clip-picker.js';
 import { createDirectorTakes, directorTakes, weakestScene, type TakeResult } from '../engines/render/director-ai-takes.js';
 import { KeyframeStudio, motionPrompt } from '../engines/render/ai-keyframe.js';
 import { lastFrame, TakeChain } from '../engines/render/take-chain.js';
 import { isMontageTimeout } from '../engines/render/ffmpeg-run.js';
-import { AI_SCENE_MS, AI_VIDEO_MS, createAiSceneBudget, settleFailedAiJob } from '../engines/render/ai-scene-budget.js';
+import { AI_SCENE_MS, AI_VIDEO_MS, aiTakeOrder, createAiSceneBudget, settleFailedAiJob } from '../engines/render/ai-scene-budget.js';
 import { exactVoiceWords } from '../engines/render/word-timing.js';
 import { agentsEnabled } from '../engines/agents/agent-llm.js';
 import type { AgentLlm } from '../engines/agents/types.js';
@@ -78,6 +84,7 @@ import { assessClip as preflightAssessClip } from '../engines/render/clip-qc.js'
 import { createMediaProbe, extractAudioBase64 } from '../engines/agents/media-probe.js';
 import { polishScript, type PolishResult } from '../engines/render/script-polish.js';
 import { polishScriptCached } from '../engines/render/script-polish-cache.js';
+import { judgeText } from '../engines/render/video-brief.js';
 import { parseCostApproval, spendClassOf, SpendBlockedError } from '../core/spend-guard.js';
 
 export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): void {
@@ -91,28 +98,23 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
    * (Openverse, CC0/CC BY, sin clave) y, si no hay red o nada válido, la sintética de siempre. Nunca detiene el vídeo.
    */
   const chooseMusic = async (music: unknown, explicitUrl: unknown, mood: string | undefined): Promise<{ url?: string; credit?: string; source: 'none' | 'user' | 'library' | 'synthetic'; note: string }> => {
-    if (music === 'none') return { source: 'none', note: 'Sin m?sica.' };
+    if (music === 'none') return { source: 'none', note: 'Sin música.' };
     const own = typeof explicitUrl === 'string' ? explicitUrl.trim() : '';
-    if (own && own !== 'music://auto') return { url: own, source: 'user', note: 'M?sica elegida por ti.' };
-    const r = await renderEngine.music.pick(mood).catch(() => ({ pick: null, note: 'Fallo inesperado del buscador de m?sica.' }));
+    if (own && own !== 'music://auto') return { url: own, source: 'user', note: 'Música elegida por ti.' };
+    const r = await renderEngine.music.pick(mood).catch(() => ({ pick: null, note: 'Fallo inesperado del buscador de música.' }));
     if (r.pick) return { url: r.pick.url, credit: r.pick.credit, source: 'library', note: r.note };
     try {
-      const candidateDirs = [
-        path.resolve(process.cwd(), 'assets', 'music'),
-        path.resolve(process.cwd(), 'viral-factory-gateway', 'assets', 'music'),
-      ];
-      for (const localDir of candidateDirs) {
+      for (const localDir of MUSIC_ASSET_DIRS) {
         if (fs.existsSync(localDir)) {
           const files = fs.readdirSync(localDir).filter((f) => /\.(mp3|wav|ogg|m4a)$/i.test(f));
           if (files.length > 0) {
             const idx = Math.floor(Math.random() * files.length);
-            const chosen = path.resolve(localDir, files[idx]);
-            return { url: chosen, credit: 'Pista local (' + files[idx] + ')', source: 'library', note: (r.note ? r.note + ' ? ' : '') + 'Respaldo local en ' + localDir };
+            return { url: localMusicUrl(files[idx]), credit: 'Pista local (' + files[idx] + ')', source: 'library', note: (r.note ? r.note + ' · ' : '') + 'Respaldo local en ' + localDir };
           }
         }
       }
     } catch {
-      // Continuar a m?sica sint?tica si falla lectura local
+      // Continuar a música sintética si falla lectura local
     }
     return { url: 'music://dark-pulse', source: 'synthetic', note: r.note };
   };
@@ -629,6 +631,11 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
   /** Títulos prohibidos (bulos, contenido sensible): nunca entran, con o sin acabado para redes. */
   const allowedStock = (item: UnifiedMediaItem): boolean => !denylistMatch(`${item.title ?? ''} ${item.source ?? ''} ${item.downloadUrl ?? ''}`);
 
+  /** Categoría del Studio -> propósito (o tono de música, en terror). */
+  const purposeOfCategory = (category: unknown): 'historia' | 'educar' | 'viral' | 'dark_moody' => {
+    const c = String(category || '');
+    return /terror/.test(c) ? 'dark_moody' : /storytelling/.test(c) ? 'historia' : /tutorial/.test(c) ? 'educar' : 'viral';
+  };
   /** Producciones del Modo director que hizo el equipo de agentes: petición -> trabajo (repetir la petición no produce dos veces). */
   const agentProductions = new Map<string, string>();
   app.post('/v1/render/produce-auto', async (req, reply) => {
@@ -718,7 +725,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
         `Cada "visualPrompt" debe ser 3-5 palabras B-roll concretas en INGLÉS.`,
         social ? 'Añade a cada escena "visualQueries": 2 búsquedas más en INGLÉS, distintas de visualPrompt, de 3 a 5 palabras: lo que se VE (sujeto + acción + lugar) para contar esa frase. Nunca conceptos abstractos.' : '',
         social ? 'Añade a cada escena "videoPrompt" EN INGLÉS, de 20 a 35 palabras: UNA sola acción física visible (quién hace qué y dónde), un movimiento de cámara sencillo y la luz. Sin texto, letras ni logotipos.' : '',
-        social ? 'Guion: gancho en la primera frase (menos de 2 segundos), frases de 8 a 12 palabras, un giro hacia la mitad y un cierre que invite a actuar. No inventes cifras ni estudios.' : '',
+        social ? 'Guion: gancho en la primera frase (menos de 2 segundos), frases de 8 a 12 palabras, un giro hacia la mitad y una última frase que deje una pregunta o una duda que den ganas de comentar o compartir. No inventes cifras ni estudios.' : '',
         'Responde SOLO JSON válido:',
         '{"conceptTitle":"...","ctaScreenText":"...","scenes":[{"title":"...","narrativeGoal":"...","narration":"...","visualPrompt":"english b-roll keywords","durationSec":4.8,"motion":"zoom_in|zoom_out|pan_right","transition":"fade|whip|zoom","sfxTag":"boom|whoosh|pop|riser"}]}',
       ]
@@ -775,14 +782,13 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
       // herramientas, continuidad e Inspector. Si no puede aceptarlo, sigue la producción de siempre.
       if (body.useAgents === true && agentsEnabled() && body.renderMode !== 'cloud') {
         const text = rawScenes.map((s) => s.narration).filter(Boolean).map((n) => (/[.!?…]$/.test(n) ? n : `${n}.`)).join('\n');
-        const cat = String(body.category || '');
         const res = await app.inject({
           method: 'POST',
           url: '/v1/director/produce',
           headers: { authorization: req.headers.authorization || '', 'content-type': 'application/json' },
           payload: {
             text,
-            purpose: /storytelling|terror/.test(cat) ? 'historia' : /tutorial/.test(cat) ? 'educar' : 'viral',
+            purpose: purposeOfCategory(body.category) === 'dark_moody' ? 'historia' : purposeOfCategory(body.category),
             platform: aspect === '16:9' ? 'horizontal' : 'vertical',
             cta: String(parsed.ctaScreenText || ''),
             ...(body.watermarkEnabled && body.watermarkHandle ? { handle: body.watermarkHandle } : {}),
@@ -940,7 +946,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
       const weak = maxTakes >= 2 ? weakestScene(clips) : undefined;
       const secondTake: Promise<TakeResult | undefined> = firstTake.then((first) => (weak !== undefined && first ? take(weak, videoPrompts[weak] ?? '', rawScenes[weak].durationSec + 1) : undefined));
 
-      const autoMusic = await chooseMusic((body as { music?: unknown }).music, body.musicAudioUrl, undefined);
+      const autoMusic = await chooseMusic((body as { music?: unknown }).music, body.musicAudioUrl, purposeOfCategory(body.category));
       // Step 3: Per-scene TTS synthesis & exact millisecond timeline sync
       const ttsBatch = await renderEngine.synthesizeSceneBatch(
         {
@@ -1033,6 +1039,31 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
    * con GET /v1/render/jobs/:id y se descarga con /download.
    */
   /** Vista previa del plan (sin cobrar, sin crear trabajos): cómo se divide el guion en escenas. */
+  app.get('/v1/render/quotas', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const llm = agentsEnabled() ? getAgentLlm(deps) : undefined;
+    return {
+      ok: true,
+      quotas: [
+        videoQuota(jobStore.listByLicense(rec.licenseId, { engine: 'render', kind: 'video_generation', limit: 1000 })),
+        countedQuota('image', 'Imágenes IA', 'imágenes', getCfImages()?.remaining(), config.cloudflareAi.dailyImages),
+        countedQuota('text', 'Textos IA', 'textos', llm?.quota?.(), config.cloudflareAi.dailyTexts),
+        visionQuota(llm ? (llm.canUse ? llm.canUse('gemini', true) : llm.vision()) : undefined),
+        (() => {
+          const g = checkHostRenderGuard(LOCAL_UPLOAD_DIR);
+          return {
+            id: 'host' as const,
+            label: 'Salud del equipo',
+            level: g.throttled ? ('low' as const) : ('ok' as const),
+            approx: true,
+            note: g.throttled ? 'Freno activo: ' + g.reasons.join(', ') : 'CPU, RAM y disco en rango para renderizar.',
+          };
+        })(),
+      ],
+    };
+  });
+
   app.get('/v1/render/produce-local/capabilities', async (req, reply) => {
     const rec = requireLicense(req, reply);
     if (!rec) return;
@@ -1121,9 +1152,13 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
       scriptPolish?: 'auto' | 'off';
       /** 'social_pro' = acabado para redes: stock por relevancia y preflight de calidad antes de exportar. Ausente = comportamiento de siempre. */
       finishPreset?: 'social_pro';
+      /** Selección con visión y revisión previa al montaje, sin el acabado vertical (lo pide el Director en horizontal). */
+      sceneReview?: boolean;
     };
     const videoBudget = { left: config.videoEngines.allowPaid ? Math.max(0, Math.min(50, Number(body.videoBudgetUsd) || 0)) : 0 };
-    const socialPro = body.finishPreset === 'social_pro';
+    const socialFinish = body.finishPreset === 'social_pro';
+    // Elegir los clips mirándolos y revisar las escenas antes de montar no depende del formato: en horizontal lo pide el Director.
+    const socialPro = socialFinish || body.sceneReview === true;
 
     const idempotencyKey = readIdempotencyKey(req, body.idempotencyKey);
     const existing = jobStore.findByIdempotencyKey(rec.licenseId, idempotencyKey);
@@ -1136,7 +1171,10 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
       return reply.code(400).send({ ok: false, error: 'Formato no soportado para producción local: usa 9:16 o 16:9.' });
     }
     // Compuerta del guion ANTES de cobrar y de la voz: si quedan instrucciones, 422 sin cargo.
-    const gated = await gateScript(rec.licenseId, body.script, body.scriptPolish, body.sceneMedia === undefined || body.sceneMedia === null, undefined, body.finishPreset === 'social_pro');
+    // Con instrucciones ya separadas (lo que se dice / lo que se ve) no se vuelve a limpiar: quitar una frase descuadraría las imágenes.
+    const gated = (body as { scriptReviewed?: unknown }).scriptReviewed === true
+      ? { script: sanitizeNarrationText(body.script || ''), info: { source: 'clean' as const, changed: false, removed: [] as string[] } }
+      : await gateScript(rec.licenseId, body.script, body.scriptPolish, body.sceneMedia === undefined || body.sceneMedia === null, undefined, body.finishPreset === 'social_pro');
     if ('blocked' in gated) return reply.code(422).send(gated.blocked);
     const scriptInfo = gated.info;
     let plan;
@@ -1152,6 +1190,11 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
     }
     const mediaSpecs: SceneMediaSpec[] = mediaCheck.specs;
 
+    // Con el disco casi lleno el vídeo fallaba a mitad, después de gastar la IA: se avisa antes de empezar y sin cobrar.
+    const freeGb = checkHostRenderGuard(LOCAL_UPLOAD_DIR).freeDiskGb;
+    if (freeGb !== undefined && freeGb < 1.5) {
+      return reply.code(507).send({ ok: false, code: 'disk_full', error: `Queda muy poco espacio en el disco (${freeGb.toFixed(1)} GB). Libera al menos 2 GB y vuelve a intentarlo; no se ha gastado nada.` });
+    }
     const cost = config.engines.render.creditCostGenerate;
     if (!auth.consumeCredits(rec, 'render', cost, { reason: 'render_produce_local' })) {
       return reply.code(402).send({ ok: false, error: 'Créditos insuficientes para producción local.', usage: auth.snapshot(rec) });
@@ -1287,6 +1330,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
 
         type Resolved = { kind: 'text' | 'image' | 'video'; url?: string; report: SceneSourceReport & { enhanced?: string[]; rejections?: StockRejection[] } };
         let autoAiVideoUsed = 0;
+        const planHasAi = mediaSpecs.some((m) => m.kind === 'ai');
         // social_pro: estado por escena del ranking de stock y del re-resolve de la preflight (sin el preset no se toca).
         const stockPicks = new Map<number, string[]>();
         const stockRelevance = new Map<number, { score: number; title?: string }>();
@@ -1300,8 +1344,11 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
         let visionNulls = 0; // respuestas null seguidas (con 2 no se vuelve a llamar en este vídeo)
         let thumbFails = 0; // veces seguidas sin ninguna miniatura utilizable (con 3 se deja de mirar)
         let lookMs = 0; // tiempo total mirando miniaturas en este vídeo
+        const storyText = scenes.map((s) => s.text).join(' ');
+        // Búsquedas ya hechas cuyo mejor archivo no encajaba: se usan solo si la IA tampoco puede con la escena.
+        const stockFound = new Map<number, Resolved | string>();
         const LOOK_BUDGET_MS = 180_000;
-        const tryStock = async (sc: (typeof scenes)[number], spec: SceneMediaSpec, requested: SceneSourceKind = 'stock'): Promise<Resolved | string> => {
+        const tryStock = async (sc: (typeof scenes)[number], spec: SceneMediaSpec, requested: SceneSourceKind = 'stock', /** Solo vídeos que la visión apruebe con esta nota; si no hay, se devuelve el motivo sin descargar nada. */ approvedMin?: number): Promise<Resolved | string> => {
           const n = sc.index + 1;
           const query = spec.query || (spec.kind === 'auto' ? spec.prompt : undefined) || sc.text;
           type StockItems = Awaited<ReturnType<typeof mediaEngine.search>>['items'];
@@ -1331,7 +1378,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
             const rankedScore = new Map<string, number>();
             // Lista negra (siempre) + relevancia con palabras en inglés (social_pro): cada descarte deja su motivo en `rejections`.
             // La 2.ª y la 3.ª búsqueda se puntúan con sus propias palabras, no con las de la primera.
-            const kw = relevanceKeywordsFor({ text: sc.text, directorQuery: look && look.query !== queries[0] ? look.query : spec.query || spec.prompt, engineQuery: relevanceQuery });
+            const kw = relevanceKeywordsFor({ text: spec.show || sc.text, directorQuery: look && look.query !== queries[0] ? look.query : spec.query || spec.prompt, engineQuery: relevanceQuery });
             const sel = selectStock(pool, candidateFromMediaItem, kw, aspect, { socialPro, rejectedUrls: rejectedStock.get(sc.index) });
             if (look || !visionRejected) {
               rejections.push(...sel.rejections);
@@ -1363,7 +1410,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
                 let asked = false;
                 const lookStart = Date.now();
                 const eye: AgentLlm = { ...visionLlm, json: (p) => { asked = true; return visionLlm.json(p); } };
-                const vp = await pickByLooking({ llm: eye, fetchImage: async (u) => (await mediaEngine.fetchProxiedAsset(u, THUMB_LIMITS)).buffer, toJpeg: thumbToJpeg }, sc.text, cands);
+                const vp = await pickByLooking({ llm: eye, fetchImage: async (u) => (await mediaEngine.fetchProxiedAsset(u, THUMB_LIMITS)).buffer, toJpeg: thumbToJpeg }, judgeText(sc.text, spec.show), cands, storyText);
                 lookMs += Date.now() - lookStart;
                 thumbFails = asked ? 0 : thumbFails + 1;
                 if (!vp) {
@@ -1371,7 +1418,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
                   lookOutcome = 'cant';
                 } else {
                   visionNulls = 0;
-                  if (vp.id === null) {
+                  if (vp.id === null || vp.score < (approvedMin ?? 0)) {
                     lookOutcome = 'none';
                     visionRejected = true;
                     for (const id of vp.checked) seenIds.add(id);
@@ -1387,7 +1434,9 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
               }
             }
 
-            for (let attempt = 0; attempt < 3; attempt++) {
+            if (approvedMin && lookOutcome !== 'picked') return undefined;
+
+            for (let attempt = 0; attempt < (approvedMin ? 1 : 3); attempt++) {
               const pick = pickOne(pool);
               if (!pick) break;
               pool = pool.filter((item) => item.id !== pick.id);
@@ -1405,21 +1454,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
                 if (pick?.downloadUrl) recordRecentAssetUrl(pick.downloadUrl, 250);
                 const stockCredit = formatCredit(pick);
                 const usedKind = saved.kind === 'video' ? 'stock_video' : 'stock_photo';
-                if (autoAiVideoUsed < MAX_AI_SCENES && !retryFreeOnly && (videoBudget.left > 0 || renderEngine.listVideoModels().some((m) => m.available && m.mode === 'image_to_video'))) {
-                  const stockPrompt = `${spec.prompt || relevanceQuery || sc.text}, enhanced and animated from ${usedKind} reference`;
-                  const transformed = await tryAiVideo(sc, { ...spec, prompt: stockPrompt }, requested).catch(() => null);
-                  if (transformed && typeof transformed !== 'string') {
-                    autoAiVideoUsed++;
-                    return {
-                      ...transformed,
-                      report: {
-                        ...transformed.report,
-                        used: usedKind,
-                        credit: `${stockCredit} -> editado/animado con IA (${transformed.report.credit || 'motor de vídeo'})`,
-                      },
-                    };
-                  }
-                }
+                // El archivo se queda real: la IA solo hace las escenas que el plan le pide (antes gastaba aquí el cupo de las demás).
                 try {
                   const srcLocal = resolveSafeFile(LOCAL_UPLOAD_DIR, path.basename(saved.url));
                   const dims = aspect === '9:16' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
@@ -1473,8 +1508,8 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
             const searchVideos = async (q: string): Promise<{ items: StockItems; query: string } | null> => {
               try {
                 const foundVideos = await mediaEngine.search({ query: q, type: 'video', aspect, limit: 24, smartTranslate: true });
-                if (foundVideos.items.filter((i) => i.type === 'video').length < 6 && sc.text && sc.text !== q) {
-                  const altVideos = await mediaEngine.search({ query: sc.text, type: 'video', aspect, limit: 24, smartTranslate: true }).catch(() => null);
+                if (foundVideos.items.filter((i) => i.type === 'video').length < 6 && sc.text && (spec.show || sc.text) !== q) {
+                  const altVideos = await mediaEngine.search({ query: spec.show?.slice(0, 120) || sc.text, type: 'video', aspect, limit: 24, smartTranslate: true }).catch(() => null);
                   if (altVideos && Array.isArray(altVideos.items) && altVideos.items.length) {
                     const seenIds = new Set(foundVideos.items.map((x) => x.id));
                     for (const extra of altVideos.items) {
@@ -1521,6 +1556,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
             if (v0) { videoQuery = v0.query; videoItems = v0.items; }
             const videoResult = await runType('video', videoItems, videoQuery);
             if (videoResult) return videoResult;
+            if (approvedMin) return 'ningún vídeo de archivo contaba la frase';
             const videosRejected = visionRejected;
 
             const p0 = await searchPhotos(query);
@@ -1568,7 +1604,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
           const n = sc.index + 1;
           const refused = aiBudget?.refuse(sc.index);
           if (refused) return refused;
-          const aiPrompt = `${spec.prompt || sc.text}${spec.variant ? `, alternative take ${spec.variant + 1}, different framing and composition` : ''}`;
+          const aiPrompt = `${hideClockFace(spec.prompt || sc.text)}${spec.variant ? `, alternative take ${spec.variant + 1}, different framing and composition` : ''}`;
           const depletedZeroGpuMotors = new Set<string>();
           const picks = [...freeVideoPicks(aiPrompt, 4, aspect), ...(videoBudget.left > 0 ? paidVideoPicks(aiPrompt) : [])]
             .sort((a, b) => motorWeightByName(`${b.engineId} ${b.name} ${b.route?.model || ''}`) - motorWeightByName(`${a.engineId} ${a.name} ${a.route?.model || ''}`));
@@ -1626,7 +1662,7 @@ export function registerRenderRoutes(app: FastifyInstance, deps: RouteDeps): voi
         };
         // Imagen IA (Cloudflare, gratis con cupo) + movimiento 2.5D en tu CPU. NO es vídeo generativo: es una imagen animada.
         const seenImageHashes: string[] = [];
-        const RECENT_ASSETS_FILE = path.join(process.cwd(), 'data', 'recent-used-assets.json');
+        const RECENT_ASSETS_FILE = path.join(assetIndexDir(), 'recent-used-assets.json');
 function loadRecentAssetUrls(maxItems = 180): Set<string> {
   try {
     if (!fs.existsSync(RECENT_ASSETS_FILE)) return new Set<string>();
@@ -1697,7 +1733,7 @@ const reuseLibrary = new AssetReuseLibrary();
             },
           };
           try {
-            const basePrompt = `${(spec.prompt || sc.text).slice(0, 900)}${spec.variant ? `, alternative take ${spec.variant + 1}, different framing and composition` : ''}`;
+            const basePrompt = `${hideClockFace(spec.prompt || sc.text).slice(0, 900)}${spec.variant ? `, alternative take ${spec.variant + 1}, different framing and composition` : ''}`;
             // Tamaño pedido a la IA: lado largo configurable (por defecto 1536) con la proporción del vídeo; así no se recorta un cuadrado.
             const long = config.cloudflareAi.imageLongSide;
             const short = Math.round((long * 9) / 16 / 16) * 16;
@@ -1751,7 +1787,8 @@ const reuseLibrary = new AssetReuseLibrary();
             const qcReport = qc ? { sharpness: qc.sharpness, flags: qc.flags, regenerated, layout, depth: depthPath ? 'depth_anything_v2_small' as const : 'pseudo' as const } : undefined;
             const imgBaseCredit = `Imagen generada por IA (${img.model === 'flux-1-schnell-hf-space' ? `FLUX.1 schnell${img.width ? ` ${img.width}×${img.height}` : ''} vía Space gratuito de Hugging Face` : `${img.model === 'flux-1-schnell' ? 'FLUX.1 schnell' : 'FLUX.2 klein 4B'}${img.width ? ` ${img.width}×${img.height}` : ''} vía Cloudflare Workers AI`})${upNote}`;
             let chainedVideoNote = '';
-            if (autoAiVideoUsed < MAX_AI_SCENES && !retryFreeOnly && (videoBudget.left > 0 || renderEngine.listVideoModels().some((m) => m.available && m.mode === 'image_to_video'))) {
+            // Con tomas de IA ya repartidas en el plan, la imagen se queda en imagen con movimiento: no les quita cupo.
+            if (!planHasAi && autoAiVideoUsed < MAX_AI_SCENES && !retryFreeOnly && (videoBudget.left > 0 || renderEngine.listVideoModels().some((m) => m.available && m.mode === 'image_to_video'))) {
               const chained = await tryAiVideo(sc, { ...spec, prompt: `${basePrompt}, animated from reference image` }, requested, imgAssetUrl).catch(() => null);
               if (chained && typeof chained !== 'string') {
                 autoAiVideoUsed++;
@@ -1825,7 +1862,7 @@ const reuseLibrary = new AssetReuseLibrary();
               [
                 '-v', 'error', '-y', '-i', rawVidPath,
                 '-vf', 'unsharp=5:5:0.8:5:5:0.0,eq=brightness=0.03:contrast=1.12:saturation=1.15',
-                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+                '-c:v', 'libx264', '-preset', socialPro ? 'medium' : 'veryfast', '-crf', socialPro ? '18' : '20', '-pix_fmt', 'yuv420p',
                 '-an', '-movflags', '+faststart', vidPath,
               ],
               { timeout: 60_000, windowsHide: true },
@@ -2009,7 +2046,64 @@ const reuseLibrary = new AssetReuseLibrary();
             try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
           }
         };
+        // El Hive opina UNA vez por escena: al caer a otra ruta se le volvía a preguntar, y si decía «archivo» otra vez podía no acabar nunca.
+        const hiveDone = new Set<number>();
         const resolveScene = async (sc: (typeof scenes)[number], spec: SceneMediaSpec, skipSteps: ReadonlySet<string> = new Set()): Promise<Resolved> => {
+          const hostGuard = checkHostRenderGuard(LOCAL_UPLOAD_DIR);
+          if (hostGuard.throttled && spec.kind === 'ai') {
+            note('Escena ' + (sc.index + 1) + ': freno de equipo activo (' + hostGuard.reasons.join(', ') + ').');
+          }
+          if ((process.env.VF_HIVE_MIND === '1' || process.env.VF_AGENT_CONSENSUS === '1') && agentsEnabled() && !cancelled() && !hiveDone.has(sc.index) && !skipSteps.size && (spec.kind === 'ai' || spec.kind === 'auto')) {
+            hiveDone.add(sc.index);
+            const cLlm = getAgentLlm(deps);
+            if (cLlm?.available?.()) {
+              const prevText = sc.index > 0 ? String(scenes[sc.index - 1]?.text || '').slice(0, 140) : '';
+              const capsNow = ladderCaps();
+              const liveAvail = probeLiveAvailability(LOCAL_UPLOAD_DIR, {
+                llmAvailable: Boolean(cLlm.available?.()),
+                geminiVisionReady: Boolean(cLlm.canUse ? cLlm.canUse('gemini', true) : cLlm.vision?.()),
+                imageAvailable: Boolean(capsNow.aiImage),
+                videoAvailable: Boolean(capsNow.aiVideo),
+                priority: config.engines?.ai?.priority,
+              });
+              const hive = await runVfsHiveScene({
+                sceneIndex: sc.index,
+                narration: String(sc.text || ''),
+                requestedKind: spec.kind,
+                prompt: spec.prompt,
+                query: spec.query,
+                previousSceneSummary: prevText || undefined,
+                aspectRatio: aspect,
+                socialPro,
+                consecutiveFallbacks: 0,
+              }, {
+                diskPath: LOCAL_UPLOAD_DIR,
+                availability: liveAvail,
+                priority: config.engines?.ai?.priority,
+                allowTextArbitration: true,
+                llm: {
+                  async json<T>(prompt: string): Promise<T | null> {
+                    const out = await cLlm.json<T>({
+                      system: 'Núcleo unificado VFS (Director + Inspector + Guardián). Responde solo JSON válido.',
+                      user: prompt,
+                      // Aquí no hay imágenes: se empieza por las IA de texto y Gemini queda para mirar los clips, que es lo que solo él hace bien.
+                      providers: ['groq', 'openrouter', 'gemini'],
+                      validate: (raw) => (raw && typeof raw === 'object' ? (raw as T) : null),
+                      timeoutMs: 20_000,
+                      trace: { agent: 'director', licenseId: rec.licenseId, jobId: parent.id },
+                    });
+                    return out?.data ?? null;
+                  },
+                },
+              }).catch(() => null);
+              if (hive) {
+                if (hive.prompt) spec = { ...spec, prompt: hive.prompt };
+                if (hive.query) spec = { ...spec, query: hive.query };
+                if (hive.kind !== spec.kind) spec = { ...spec, kind: hive.kind as SceneMediaSpec['kind'] };
+                if (hive.notes.length) note('Escena ' + (sc.index + 1) + ' [VFS Hive]: ' + hive.notes.join(' | '));
+              }
+            }
+          }
           const n = sc.index + 1;
           const text = (reason?: string): Resolved => ({ kind: 'text', report: { scene: n, requested: spec.kind, used: 'text', fallbackReason: reason } });
           if (spec.kind === 'text') return text();
@@ -2032,11 +2126,18 @@ const reuseLibrary = new AssetReuseLibrary();
             // Sin el acabado profesional, una ruta fija que falla acaba en tarjeta (como siempre). Con él, sigue por las demás rutas.
             // Salvo las tomas IA que reparte el Director (traen búsqueda): si se acaba el cupo siguen por archivo, no por tarjeta.
             if (cancelled() || (!socialPro && !(failedStep !== 'stock' && spec.query))) return text(r);
-            const alt = await resolveScene(sc, { kind: 'auto', prefer: failedStep === 'stock' ? 'ai_image' : 'stock', ...(spec.prompt ? { prompt: spec.prompt } : {}), ...(spec.query ? { query: spec.query } : {}), ...(spec.queries ? { queries: spec.queries } : {}), ...(spec.cast ? { cast: spec.cast } : {}), ...(spec.variant ? { variant: spec.variant } : {}) }, new Set([failedStep]));
+            if (socialPro && (failedStep === 'ai_video' || failedStep === 'ai_image') && !skipSteps.has('ai_retry')) {
+              const nextVariant = (spec.variant || 0) + 1;
+              const retrySpec: SceneMediaSpec = { ...spec, variant: nextVariant };
+              const retried = failedStep === 'ai_video' ? await tryAiVideo(sc, retrySpec, 'ai') : await tryAiImage(sc, retrySpec, 'ai_image');
+              if (typeof retried !== 'string') return { ...retried, report: { ...retried.report, requested: spec.kind, fallbackReason: [r, 'reintento IA variante ' + nextVariant].filter(Boolean).join(' · ') } };
+            }
+            const alt = await resolveScene(sc, { kind: 'auto', prefer: failedStep === 'stock' ? 'ai_image' : 'stock', ...(spec.prompt ? { prompt: spec.prompt } : {}), ...(spec.query ? { query: spec.query } : {}), ...(spec.queries ? { queries: spec.queries } : {}), ...(spec.cast ? { cast: spec.cast } : {}), ...(spec.variant ? { variant: spec.variant } : {}) }, new Set([failedStep, 'ai_retry']));
             return { ...alt, report: { ...alt.report, requested: spec.kind, fallbackReason: [r, alt.report.fallbackReason].filter(Boolean).join(' · ') } };
           };
           if (spec.kind === 'stock') {
-            const found = await tryStock(sc, spec);
+            const found = stockFound.get(sc.index) ?? await tryStock(sc, spec);
+            stockFound.delete(sc.index);
             // Sin nada que encaje de verdad, el motor principal hace la toma; si tampoco puede, vale lo mejor que hubiera.
             const weak = typeof found === 'string' || /relevancia baja/.test(String(found.report.credit || ''));
             if (socialPro && weak && spec.prompt && aiBudget?.rescue(sc.index)) {
@@ -2109,13 +2210,51 @@ const reuseLibrary = new AssetReuseLibrary();
           );
         };
         // Primero lo que viene de fuera (tus archivos, stock, IA), de una en una; las tarjetas de texto, después.
-        for (const sc of scenes) {
-          if (cancelled()) return;
-          const rawResolved = await resolveScene(sc, mediaSpecs[sc.index]);
-          const r = finalizeSceneResult(rawResolved, `${mediaSpecs[sc.index].prompt || mediaSpecs[sc.index].query || sc.text}`, rawResolved.report.used);
+        // Las que piden vídeo IA van delante: si el cupo de GPU se acaba, que no sea por el trabajo de otra escena.
+        const wantsAi = (sc: (typeof scenes)[number]) => Number(mediaSpecs[sc.index].kind === 'ai');
+        const settle = (sc: (typeof scenes)[number], raw: Resolved): void => {
+          const spec = mediaSpecs[sc.index];
+          const r = finalizeSceneResult(raw, `${spec.prompt || spec.query || sc.text}`, raw.report.used);
           resolved[sc.index] = r;
           if (r.kind === 'text') pendingCards.push(sc.index);
           else progressNote(sc, r.report);
+        };
+        const routes = body.allowedRoutes && typeof body.allowedRoutes === 'object' ? body.allowedRoutes : {};
+        // Con revisión de escenas y vídeo IA gratis: primero el material real que de verdad cuenta la frase, y la IA donde no lo hay.
+        if (socialPro && aiBudget && routes.aiVideo !== false && freeVideoPicks('escena', 1, aspect).length) {
+          const gaps: number[] = [];
+          // Personajes de la historia, otra época, tomas encadenadas o pedidas a mano (sin búsqueda): eso no está en ningún archivo.
+          const onlyAi = (i: number) => { const s = mediaSpecs[i]; return s.kind === 'ai' && Boolean(!s.query || s.cast?.length || s.unreal || s.continues || mediaSpecs[i + 1]?.continues || routes.stock === false); };
+          const open = (s: SceneMediaSpec) => s.kind === 'auto' && Boolean(s.query && s.prompt) && (!s.prefer || s.prefer === 'stock' || s.prefer === 'ai_video');
+          for (const sc of [...scenes].sort((a, b) => wantsAi(a) - wantsAi(b))) {
+            if (cancelled()) return;
+            const spec = mediaSpecs[sc.index];
+            if (onlyAi(sc.index)) { gaps.push(sc.index); continue; }
+            if (spec.kind === 'stock' && spec.prompt) {
+              const found = await tryStock(sc, spec);
+              if (typeof found !== 'string' && !/relevancia baja/.test(String(found.report.credit || ''))) { settle(sc, found); continue; }
+              stockFound.set(sc.index, found);
+              gaps.push(sc.index);
+            } else if (spec.kind === 'ai' || open(spec)) {
+              // Donde el plan quería IA, el archivo tiene que convencer más para quitarle el sitio.
+              const real = routes.stock === false ? '' : await tryStock(sc, spec, spec.kind, spec.kind === 'ai' ? 75 : 60);
+              if (typeof real === 'string') { gaps.push(sc.index); continue; }
+              settle(sc, spec.kind === 'ai' ? { ...real, report: { ...real.report, fallbackReason: 'un vídeo real ya contaba la frase; la IA se guarda para lo que no existe' } } : real);
+            } else settle(sc, await resolveScene(sc, spec));
+          }
+          const order = aiTakeOrder(gaps, (i) => mediaSpecs[i].continues === true);
+          aiBudget.assign(order);
+          if (order.length) note(`Reparto: ${scenes.length - order.length} escena(s) con material ya resuelto; la IA va a las que no lo tienen, en este orden: ${order.map((i) => i + 1).join(', ')}.`);
+          for (const i of order) {
+            if (cancelled()) return;
+            const spec = mediaSpecs[i];
+            settle(scenes[i], await resolveScene(scenes[i], spec.kind === 'auto' ? { ...spec, prefer: 'ai_video' } : spec));
+          }
+        } else {
+          for (const sc of [...scenes].sort((a, b) => wantsAi(b) - wantsAi(a))) {
+            if (cancelled()) return;
+            settle(sc, await resolveScene(sc, mediaSpecs[sc.index]));
+          }
         }
         // Tarjetas de texto: hasta 2 a la vez (FFmpeg ya usa varios hilos; más de 2 no acelera en equipos modestos).
         let nextCard = 0;
@@ -2164,7 +2303,7 @@ const reuseLibrary = new AssetReuseLibrary();
               const spec = mediaSpecs[i];
               const stockUrls = stockPicks.get(i);
               return {
-                index: i, text: scenes[i].text, durationSec: scenes[i].durationSec,
+                index: i, text: judgeText(scenes[i].text, spec.show), durationSec: scenes[i].durationSec,
                 kind: used === 'text' ? 'text' : img ? 'image' : 'video',
                 url: r.url, file: localFileOf(r.url), isImage: img,
                 ...((used === 'stock_video' || used === 'stock_photo') && stockUrls?.length ? { cacheUrl: stockUrls[stockUrls.length - 1] } : {}),
@@ -2191,7 +2330,7 @@ const reuseLibrary = new AssetReuseLibrary();
                   rejectedStock.set(i, rej);
                   // El Inspector rechazó el archivo: primero una toma del motor principal, y después otro archivo.
                   // Solo si cabe entera en el plazo: una toma que llega tarde se tira y habría gastado el cupo de GPU.
-                  if (spec.prompt && pfDeadlineAt - Date.now() > AI_SCENE_MS + 10_000 && aiBudget?.rescue(i)) {
+                  if (process.env.VF_PREFLIGHT_AI_RESCUE === '1' && spec.prompt && pfDeadlineAt - Date.now() > AI_SCENE_MS + 10_000 && aiBudget?.rescue(i)) {
                     const shot = accept(await tryAiVideo(sc, spec, spec.kind).catch(() => null));
                     if (shot) return shot;
                   }
@@ -2228,6 +2367,17 @@ const reuseLibrary = new AssetReuseLibrary();
               },
               pfMs,
             );
+        const pfScenes = 'result' in outcome && Array.isArray(outcome.result?.scenes) ? outcome.result.scenes : [];
+        const failedPreflight = pfScenes.filter((s) => s && s.ok === false);
+        if (process.env.VF_STRICT_QC_GATE === '1' && (failedPreflight.length > 0 || 'timedOut' in outcome)) {
+          const msg = 'timedOut' in outcome
+            ? 'QC bloqueó la exportación: preflight agotó el plazo antes de aprobar todas las escenas.'
+            : `QC bloqueó la exportación: ${failedPreflight.length} escena(s) sin aprobar.`;
+          note(msg);
+          if (cost > 0) auth.refundCredits(rec, 'render', cost, { reason: 'render_qc_gate_blocked', jobId: parent.id });
+          jobStore.update(parent.id, { status: 'failed', error: msg });
+          return;
+        }
             if ('timedOut' in outcome) {
               sayInspector('error', 'Preflight: plazo agotado, se exporta sin ella', true); // el plazo ya levantó la bandera de aborto: este aviso es de render.ts, no de la preflight
               note('Preflight: plazo agotado, se continúa sin preflight.');
@@ -2256,7 +2406,15 @@ const reuseLibrary = new AssetReuseLibrary();
         const handle = String(body.watermarkHandle || '').trim();
         let characterOverlays: NonNullable<ExportProjectPayload['characterOverlays']> = [];
         let characterReport: CharacterPlanReport | undefined;
-        if (body.character && typeof body.character === 'object') {
+        // En una historia de miedo o tragedia, un dibujo animado rompe el tono. Elegir una posición fija sí lo pone.
+        const solemn = body.character?.mode === 'auto' && isSolemnStory(scenes.map((s) => s.text).join(' '));
+                const charCfg = (body.character && typeof body.character === 'object') ? (body.character as Record<string, unknown>) : null;
+                const charAnimWanted = Boolean(charCfg && (charCfg.animateInScenes === true || charCfg.mode === 'generative'));
+                const charRefUrl = typeof charCfg?.referenceImageUrl === 'string' ? charCfg.referenceImageUrl.trim() : (typeof charCfg?.imageUrl === 'string' ? charCfg.imageUrl.trim() : '');
+        if (solemn) {
+          note('Personaje: omitido porque la historia es de tono serio. Si lo quieres, elige una posición fija en lugar de «automático».');
+          characterReport = { requestedId: body.character!.id, scenes: scenes.length, note: 'omitido: historia de tono serio' };
+        } else if (body.character && typeof body.character === 'object') {
           try {
             const dimsC = aspect === '9:16' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
             const planned = await planCharacterOverlays(
@@ -2274,6 +2432,9 @@ const reuseLibrary = new AssetReuseLibrary();
             );
             characterOverlays = planned.overlays;
             characterReport = planned.report;
+                        if (charAnimWanted) {
+                          (characterReport as unknown as Record<string, unknown>).generativeAnimation = { requested: true, hasReferenceImage: Boolean(charRefUrl), fallback: 'overlay_plus_prompt' };
+                        }
             if (characterOverlays.length) note(`Personaje: ${planned.report.usedName || planned.report.usedId} en ${characterOverlays.length} escena(s).${planned.report.note ? ` ${planned.report.note}` : ''}`);
             else if (body.character.mode !== 'none') note(planned.report.note || 'Personaje: ninguna escena lo admite (muy cortas o sin hueco).');
           } catch (err) {
@@ -2304,7 +2465,7 @@ const reuseLibrary = new AssetReuseLibrary();
           preset: 'veryfast',
           ...(characterOverlays.length ? { characterOverlays } : {}),
           ...(audioMix && Object.keys(audioMix).length ? { audioMix } : {}),
-          ...(socialPro ? { finishPreset: 'social_pro' as const } : {}),
+          ...(socialFinish ? { finishPreset: 'social_pro' as const } : socialPro && aspect === '9:16' ? { fillFrame: true } : {}),
           scenes: scenes.map((sc, i) => {
             const isImg = finalResolved[i].report.used === 'image' || finalResolved[i].report.used === 'stock_photo';
             const st = applySceneStyle(
@@ -2356,6 +2517,7 @@ const reuseLibrary = new AssetReuseLibrary();
         }
         const res = (finished.result || {}) as Record<string, unknown>;
         const downloadUrl = `/v1/render/jobs/${parent.id}/download`;
+        if (res.musicFallback) note('Música: la pista elegida no se pudo abrir; se usó la sintética.');
         note('Vídeo exportado.', 100);
         sayRender('done', 'Render terminado: vídeo exportado');
         jobStore.update(parent.id, {
@@ -2373,7 +2535,7 @@ const reuseLibrary = new AssetReuseLibrary();
             ...(characterReport ? { character: characterReport } : {}),
             agentStyleApplied: styleApplied,
             attributions: reports.filter((r) => r.credit).map((r) => ({ scene: r.scene, credit: r.credit })),
-            music: { source: musicChoice.source, ...(musicChoice.credit ? { credit: musicChoice.credit } : {}) },
+            music: res.musicFallback ? { source: 'synthetic' } : { source: musicChoice.source, ...(musicChoice.credit ? { credit: musicChoice.credit } : {}) },
             fileName: res.fileName,
             sizeBytes: res.sizeBytes,
             totalDurationSec: res.totalDurationSec,
@@ -2388,7 +2550,7 @@ const reuseLibrary = new AssetReuseLibrary();
               aspect,
               title: String(body.title || '').slice(0, 80),
               voiceAudioUrl,
-              scenes: scenes.map((sc, i) => ({ order: i + 1, url: clipUrls[i], mediaKind: (finalResolved[i].report.used === 'image' || finalResolved[i].report.used === 'stock_photo' ? 'image' : 'video') as 'image' | 'video', durationSec: sc.durationSec, narration: sc.text, used: finalResolved[i].report.used })),
+              scenes: scenes.map((sc, i) => ({ order: i + 1, url: clipUrls[i], mediaKind: (finalResolved[i].report.used === 'image' || finalResolved[i].report.used === 'stock_photo' ? 'image' : 'video') as 'image' | 'video', durationSec: sc.durationSec, narration: sc.text, ...(mediaSpecs[i].show ? { show: mediaSpecs[i].show } : {}), used: finalResolved[i].report.used })),
             },
           },
         });

@@ -7,6 +7,7 @@ import type {
   ValidationResult,
 } from '../../studio/types.ts';
 import { formatTimecode } from '../../studio/validators.ts';
+import { FinishedVideo, type TeamRunView } from './TeamResult.tsx';
 
 interface StepExportPanelProps {
   project: StudioProject;
@@ -21,6 +22,7 @@ interface StepExportPanelProps {
     downloadUrl?: string;
     error?: string;
   };
+  teamRun?: TeamRunView | null;
   onUpdateProject: (patch: Partial<StudioProject>) => void;
   onStartExport: () => Promise<void>;
   onCancelExport?: (jobId: string) => Promise<void>;
@@ -32,6 +34,7 @@ export function StepExportPanel({
   engineStatus,
   hasRealVoice,
   exportProgress,
+  teamRun,
   onUpdateProject,
   onStartExport,
   onCancelExport,
@@ -49,6 +52,15 @@ export function StepExportPanel({
 
   return (
     <div className="space-y-3.5">
+      {exportProgress.active && (
+        <div role="status" aria-live="polite" className="p-3 rounded-lg bg-vf-accent/10 border border-vf-accent/40 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-vf-sm text-white"><span>{exportProgress.statusText}</span><span className="font-mono tabular-nums text-vf-accent">{exportProgress.percent}%</span></div>
+          <div className="h-2 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-vf-accent transition-all duration-300" style={{ width: `${exportProgress.percent}%` }} /></div>
+          {exportProgress.jobId && onCancelExport && <button type="button" onClick={() => void onCancelExport(exportProgress.jobId!)} className="text-vf-xs text-vf-danger hover:underline cursor-pointer">Cancelar</button>}
+        </div>
+      )}
+      {exportProgress.error && !exportProgress.active && <p role="alert" className="p-3 rounded-lg bg-vf-danger/15 border border-vf-danger/40 text-vf-sm text-vf-danger">{exportProgress.error}</p>}
+      {exportProgress.downloadUrl && !exportProgress.active && <FinishedVideo url={exportProgress.downloadUrl} jobId={exportProgress.jobId} team={teamRun?.jobId === exportProgress.jobId ? teamRun : null} />}
       {/* Pre-flight Safety Checklist */}
       <div className="space-y-1.5">
         <p className="text-vf-xs font-semibold text-vf-text">
@@ -164,44 +176,6 @@ export function StepExportPanel({
               : 'Exportar video MP4 gratis (máx. 05:00)'}
         </button>
 
-        {(exportProgress.active || exportProgress.statusText) && (
-          <div className="p-2.5 rounded-md bg-vf-card border border-white/[0.08] space-y-1.5">
-            <div className="flex items-center justify-between text-vf-xs gap-2">
-              <span className="text-vf-text truncate">{exportProgress.statusText}</span>
-              <span className="font-mono text-vf-accent tabular-nums shrink-0">
-                {exportProgress.percent}%
-              </span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full bg-vf-accent transition-all duration-300"
-                style={{ width: `${exportProgress.percent}%` }}
-              />
-            </div>
-            {exportProgress.active && exportProgress.jobId && onCancelExport && (
-              <button
-                type="button"
-                onClick={() => void onCancelExport(exportProgress.jobId!)}
-                className="text-vf-xs text-vf-danger hover:underline cursor-pointer"
-              >
-                Cancelar exportación
-              </button>
-            )}
-            {exportProgress.downloadUrl && (
-              <a
-                href={exportProgress.downloadUrl}
-                download
-                className="inline-flex items-center gap-1 text-vf-xs font-semibold text-vf-ok hover:underline pt-1"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Descargar MP4 renderizado
-              </a>
-            )}
-            {exportProgress.error && (
-              <p className="text-vf-xs text-vf-danger">{exportProgress.error}</p>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

@@ -280,3 +280,44 @@ test('social_pro: el motor IA gratuito solo se prueba en escenas clave, un motor
     assert.equal((await credits()) - before, per, 'solo se cobra el vídeo: el intento IA fallido se devolvió');
   } finally { delete process.env.VF_AI_VIDEO_SCENES; srv.close(); await cleanup(app, dir); }
 });
+
+for (const sceneReview of [false, true]) test(`cupo de IA (${sceneReview ? 'con' : 'sin'} revisión): el archivo se queda real y solo gasta la escena que pide IA`, { skip: SKIP, timeout: 300_000 }, async () => {
+  setAgentLlmForTests(noLlm);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vf_leak_'));
+  const png = path.join(dir, 'p.png');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:d=1', '-frames:v', '1', png]).status, 0);
+  const { app, ctx } = await buildGatewayApp(loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: `${TOKEN}:pro:100`, REMOTE_GPU_URL: 'http://127.0.0.1:9', REMOTE_GPU_MODEL: 'wan-2.2' }));
+  const c = ctx as unknown as Record<string, Record<string, unknown>>;
+  c.mediaEngine.search = async () => ({ cached: false, query: '', originalQuery: '', total: 1, sourcesQueried: ['sim'], items: [CAFE] });
+  c.mediaEngine.fetchProxiedAsset = async () => ({ buffer: fs.readFileSync(png), contentType: 'image/png' });
+  const asked: string[] = [];
+  const models = c.renderEngine.listVideoModels as () => Array<Record<string, unknown>>;
+  c.renderEngine.listVideoModels = () => [...models.call(ctx.renderEngine), { available: true, mode: 'image_to_video' }];
+  // El motor simulado SÍ entrega la toma: así se vería el gasto de más (un motor que falla ya no se repite).
+  const take = path.join(os.tmpdir(), 'viral-factory-uploads', 'up_00000000000000aa.mp4');
+  fs.mkdirSync(path.dirname(take), { recursive: true });
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=5', '-pix_fmt', 'yuv420p', take]).status, 0);
+  const original = (c.renderEngine.createVideoGenerationJob as (...a: unknown[]) => Promise<unknown>).bind(ctx.renderEngine);
+  c.renderEngine.createVideoGenerationJob = async (licenseId: string, p: { prompt: string; provider?: string }, o: unknown) => {
+    if (p.provider === 'ffmpeg_local') return original(licenseId, p, o);
+    asked.push(p.prompt);
+    const job = ctx.jobStore.create({ engine: 'render', kind: 'video_generation', provider: 'remote_gpu', licenseId } as never);
+    ctx.jobStore.update(job.id, { status: 'completed', outputUrl: '/v1/media/uploads/up_00000000000000aa.mp4' });
+    return { job: ctx.jobStore.get(job.id)!, idempotentHit: false };
+  };
+  try {
+    const res = await app.inject({ method: 'POST', url: '/v1/render/produce-local', headers: H, payload: { script: 'Una cafetería llena de gente a primera hora. La gente bebe café en una cafetería llena.', aspectRatio: '16:9', music: 'none', ...(sceneReview ? { sceneReview } : {}), sceneMedia: [{ kind: 'stock', query: 'busy cafe people' }, { kind: 'ai', prompt: 'busy cafe people' }] } });
+    assert.equal(res.statusCode, 202, res.body);
+    const id = res.json().job.id as string;
+    const get = async () => (await app.inject({ method: 'GET', url: `/v1/render/jobs/${id}`, headers: H })).json().job;
+    let job = await get();
+    for (let i = 0; i < 240 && !['completed', 'failed'].includes(job.status); i++) { await new Promise((r) => setTimeout(r, 1100)); job = await get(); }
+    assert.equal(job.logs.some((l: string) => /Preflight/.test(l)), sceneReview, job.logs.join('\n'));
+    assert.equal(asked.length, 1, `solo la escena que pide IA gasta una toma:\n${asked.join('\n')}`);
+    assert.deepEqual(job.result.sceneSources.map((r: { used: string }) => r.used), ['stock_photo', 'ai']);
+    const lines = (job.logs as string[]).filter((l) => /^Escena \d\/2:/.test(l));
+    // Con revisión se busca antes el material real (sin gastar cupo) y la IA va después, a lo que falte.
+    assert.match(lines[0], sceneReview ? /^Escena 1\/2/ : /^Escena 2\/2/, lines.join(' | '));
+    assert.equal(asked.filter((p) => /enhanced and animated from/.test(p)).length, 0, asked.join('\n'));
+  } finally { await cleanup(app, dir); }
+});
