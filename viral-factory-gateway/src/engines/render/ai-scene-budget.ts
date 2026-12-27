@@ -16,7 +16,31 @@ export function keyAiScenes(specs: Array<{ kind: string }>, max = maxAiScenes())
   return new Set(Array.from({ length: max }, (_, k) => asked[Math.floor((k * (asked.length - 1)) / (max - 1))]));
 }
 
+/**
+ * Orden en que las escenas sin material real gastan el cupo: la primera, la última y después siempre la más alejada de las ya hechas.
+ * Así, si el cupo se acaba, los huecos quedan repartidos y el final no se queda sin toma. Una toma que continúa a otra va detrás de ella.
+ */
+export function aiTakeOrder(scenes: number[], continues: (scene: number) => boolean = () => false): number[] {
+  const left = [...new Set(scenes)].sort((a, b) => a - b);
+  const out: number[] = [];
+  const add = (i: number): void => {
+    if (!left.includes(i)) return;
+    if (continues(i)) add(i - 1);
+    left.splice(left.indexOf(i), 1);
+    out.push(i);
+  };
+  if (left.length) add(left[0]);
+  if (left.length) add(left[left.length - 1]);
+  while (left.length) {
+    const gap = (i: number) => Math.min(...out.map((o) => Math.abs(o - i)));
+    add(left.reduce((best, i) => (gap(i) > gap(best) ? i : best), left[0]));
+  }
+  return out;
+}
+
 export interface AiSceneBudget {
+  /** Fija las escenas con derecho a toma, en orden de prioridad y hasta el tope, cuando ya se sabe cuáles no tienen material real. */
+  assign(scenes: number[]): void;
   /** Da derecho a vídeo IA a una escena cuyo apoyo (archivo) no encajó, si no se ha llegado al tope de tomas. */
   rescue(scene: number): boolean;
   /** Motivo por el que esta escena no usa vídeo IA, o undefined si puede. */
@@ -37,6 +61,10 @@ export function createAiSceneBudget(specs: Array<{ kind: string }>, limits: { sc
   const waitMs = (scene: number): number => Math.max(0, Math.min(limits.sceneMs - (perScene.get(scene) ?? 0), limits.videoMs - total));
   return {
     waitMs,
+    assign(scenes) {
+      keys.clear();
+      for (const s of scenes.slice(0, maxAiScenes())) keys.add(s);
+    },
     rescue(scene) {
       if (!keys.has(scene) && keys.size < maxAiScenes()) keys.add(scene);
       return keys.has(scene) && waitMs(scene) > 0;

@@ -15,6 +15,7 @@ import { EngineRegistry, PAID_PROVIDERS } from '../engines/video-catalog/registr
 import { SOURCES } from '../engines/video-catalog/catalog-data.js';
 import { buildProviderMatrix } from '../engines/video-catalog/providers-matrix.js';
 import type { RouteDeps } from './types.js';
+import { checkHealth, clearAddress, parseConnectionCode, readAddress, saveAddress } from '../engines/render/remote-gpu-address.js';
 
 const MAX_COMPARE_ENGINES = 4;
 
@@ -78,6 +79,33 @@ export function registerEngineRoutes(app: FastifyInstance, deps: RouteDeps): Eng
 
   // Stickman Video Director como herramienta del Gateway: la usan el Director, el Studio, la extensión y cualquier agente
   // que hable con el Gateway (misma licencia, mismos trabajos /v1/render/jobs/:id, mismo almacén de recursos).
+  /** GPU remota (Kaggle/Colab): estado y código de conexión. Comprueba que responde; nunca genera ni gasta cupo. */
+  app.get('/v1/engines/remote-gpu', async (req, reply) => {
+    if (!requireLicense(req, reply)) return;
+    const a = readAddress();
+    const url = a?.url || config.remoteGpuUrl;
+    const registered = renderEngine.listVideoModels().some((m) => m.provider === 'remote_gpu');
+    if (!url) return { ok: true, connected: false, registered, source: 'ninguna', note: 'Arranca el cuaderno de Kaggle y pega aquí su código de conexión.' };
+    const health = await checkHealth(url, a ? a.token : config.remoteGpuToken || undefined);
+    return { ok: true, connected: health.ok, registered, source: a ? 'codigo' : 'env', host: new URL(url).host, savedAt: a?.savedAt, health };
+  });
+  app.post('/v1/engines/remote-gpu', async (req, reply) => {
+    if (!requireLicense(req, reply)) return;
+    const body = (req.body || {}) as { code?: unknown };
+    let parsed: ReturnType<typeof parseConnectionCode>;
+    try { parsed = parseConnectionCode(String(body.code ?? '')); } catch (err) { return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Código no válido.' }); }
+    const health = await checkHealth(parsed.url, parsed.token);
+    if (!health.ok) return reply.code(409).send({ ok: false, error: `La GPU de Kaggle ${health.error}. Comprueba que el cuaderno sigue en marcha y copia de nuevo su código.`, health });
+    const saved = saveAddress(parsed);
+    const registered = renderEngine.listVideoModels().some((m) => m.provider === 'remote_gpu');
+    return { ok: true, connected: true, registered, host: new URL(saved.url).host, health, ...(registered ? {} : { note: 'Guardado. Para que VFS la use, REMOTE_GPU_URL debe tener cualquier valor en el .env y el Gateway reiniciarse una vez.' }) };
+  });
+  app.delete('/v1/engines/remote-gpu', async (req, reply) => {
+    if (!requireLicense(req, reply)) return;
+    clearAddress();
+    return { ok: true, connected: false };
+  });
+
   app.get('/v1/engines/stickman', async (req, reply) => {
     if (!requireLicense(req, reply)) return;
     const a = renderEngine.getVideoAdapter('stickman') as StickmanVideoAdapter | undefined;

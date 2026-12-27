@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -196,7 +196,7 @@ const DEFAULT_ENGINES_CONFIG: EnginesFileConfig = {
       creditCostGenerate: 5,
       maxExportDurationSec: 300,
       videoPriority: ['json2video', 'apiframe', 'replicate', 'huggingface', 'ffmpeg_local'],
-      ttsPriority: ['edge_tts', 'local_windows', 'gemini', 'openai'],
+      ttsPriority: ['elevenlabs', 'edge_tts', 'local_windows', 'gemini', 'openai'],
     },
   },
 };
@@ -229,7 +229,15 @@ function readEnginesFile(filePath: string): EnginesFileConfig['engines'] {
     const cleanSources = rawSources.map((s) => s.trim().toLowerCase()).filter(Boolean);
     return {
       ingest: { ...DEFAULT_ENGINES_CONFIG.engines.ingest, ...(parsed.engines?.ingest || {}) },
-      ai: { ...DEFAULT_ENGINES_CONFIG.engines.ai, ...(parsed.engines?.ai || {}) },
+      ai: (() => {
+        // VF_AI_PRIORITY_APPLIED
+        const base = { ...DEFAULT_ENGINES_CONFIG.engines.ai, ...(parsed.engines?.ai || {}) };
+        const rawEnv = String(process.env.VF_AI_PRIORITY || '').trim();
+        if (!rawEnv) return base;
+        const parsedList = rawEnv.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) as AiProviderId[];
+        const merged = Array.from(new Set<AiProviderId>(parsedList.includes('gemini' as AiProviderId) ? parsedList : (['gemini' as AiProviderId, ...parsedList])));
+        return { ...base, priority: merged.length ? merged : base.priority };
+      })(),
       media: {
         ...DEFAULT_ENGINES_CONFIG.engines.media,
         ...(parsed.engines?.media || {}),
@@ -301,6 +309,19 @@ function resolveDefaultFfmpegBin(rawEnvBin: string | undefined): string {
   return hasPathSep ? 'ffmpeg' : explicit || 'ffmpeg';
 }
 
+const warnedModels = new Set<string>();
+/** Nombre de modelo del .env. Si alguien pegó ahí una clave, se usa el modelo normal: la IA fallaba siempre y la clave viajaba como nombre de modelo. */
+export function modelName(env: Record<string, string | undefined>, name: string, fallback: string): string {
+  const v = String(env[name] || '').trim();
+  if (!v) return fallback;
+  if (!/^(?:sk-|hf_|gsk_|AIza|xai-|nvapi-|r8_|AQ\.)/i.test(v) && v.length <= 100 && !/\s/.test(v)) return v;
+  if (!warnedModels.has(name)) {
+    warnedModels.add(name);
+    console.warn(`[config] ${name} contiene lo que parece una clave, no un modelo: uso ${fallback}. Mueve esa clave a su variable *_API_KEYS.`);
+  }
+  return fallback;
+}
+
 export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
   const enginesFilePath = resolveEnginesFilePath();
   const engines = readEnginesFile(enginesFilePath);
@@ -338,8 +359,8 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
       imageLongSide: Math.max(768, Math.min(1920, Number.parseInt(env.CLOUDFLARE_IMAGE_LONG_SIDE || '1536', 10) || 1536)),
       textModel: (env.CLOUDFLARE_TEXT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast').trim(),
     },
-    // Presencia (sÃ­/no) de las claves de proveedores DIRECTOS de vÃ­deo, con los nombres que usa el .env del usuario.
-    // Nunca se guarda ni se expone el valor: solo si existe. Presencia â‰  conexiÃ³n comprobada.
+    // Presencia (sí/no) de las claves de proveedores DIRECTOS de vídeo, con los nombres que usa el .env del usuario.
+    // Nunca se guarda ni se expone el valor: solo si existe. Presencia ≠ conexión comprobada.
     videoProviderKeys: {
       kling: Boolean((env.KLING_API_KEYS || '').trim() || ((env.KLING_ACCESS_KEYS || '').trim() && (env.KLING_SECRET_KEYS || '').trim())),
       runway: Boolean((env.RUNWAY_API_KEYS || '').trim()),
@@ -353,7 +374,7 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
       vidu: Boolean((env.VIDU_API_KEYS || '').trim()),
       krea: Boolean((env.KREA_API_KEYS || '').trim()),
     },
-    // PolÃ­tica de vÃ­deo del .env del usuario. El control de gasto NO se puede desactivar desde aquÃ­:
+    // Política de vídeo del .env del usuario. El control de gasto NO se puede desactivar desde aquí:
     // VFS_VIDEO_REQUIRE_COST_CHECK=false se ignora y VFS_VIDEO_ALLOW_PROVIDER_FALLBACK=true solo permite respaldos GRATIS
     // o ya aprobados (core/spend-guard.ts).
     videoPolicy: {
@@ -382,18 +403,18 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
     ingestTimeoutMs: Math.max(5000, Number.parseInt(env.INGEST_TIMEOUT_MS || '45000', 10) || 45000),
     youtubeDataApiKey: (env.YOUTUBE_DATA_API_KEY || env.YOUTUBE_DATA_API_KEYS || '').trim(),
     defaultModels: {
-      gemini: env.GEMINI_DEFAULT_MODEL || 'gemini-2.5-flash',
-      groq: env.GROQ_DEFAULT_MODEL || 'llama-3.3-70b-versatile',
+      gemini: modelName(env, 'GEMINI_DEFAULT_MODEL', 'gemini-2.5-flash'),
+      groq: modelName(env, 'GROQ_DEFAULT_MODEL', 'llama-3.3-70b-versatile'),
       cerebras: env.CEREBRAS_DEFAULT_MODEL || 'llama-3.3-70b',
       sambanova: env.SAMBANOVA_DEFAULT_MODEL || 'Meta-Llama-3.3-70B-Instruct',
       nvidia: env.NVIDIA_DEFAULT_MODEL || 'meta/llama-3.1-70b-instruct',
       huggingface: env.HUGGINGFACE_DEFAULT_MODEL || 'Qwen/Qwen2.5-72B-Instruct',
-      openrouter: env.OPENROUTER_DEFAULT_MODEL || 'openrouter/free',
-      mistral: env.MISTRAL_DEFAULT_MODEL || 'pixtral-12b-2409',
-      deepseek: env.DEEPSEEK_DEFAULT_MODEL || 'deepseek-chat',
-      openai: env.OPENAI_DEFAULT_MODEL || 'gpt-4o-mini',
-      claude: env.ANTHROPIC_DEFAULT_MODEL || 'claude-sonnet-4-5',
-      grok: env.XAI_DEFAULT_MODEL || 'grok-2-vision-latest',
+      openrouter: modelName(env, 'OPENROUTER_DEFAULT_MODEL', 'openrouter/free'),
+      mistral: modelName(env, 'MISTRAL_DEFAULT_MODEL', 'pixtral-12b-2409'),
+      deepseek: modelName(env, 'DEEPSEEK_DEFAULT_MODEL', 'deepseek-chat'),
+      openai: modelName(env, 'OPENAI_DEFAULT_MODEL', 'gpt-4o-mini'),
+      claude: modelName(env, 'ANTHROPIC_DEFAULT_MODEL', 'claude-sonnet-4-5'),
+      grok: modelName(env, 'XAI_DEFAULT_MODEL', 'grok-2-vision-latest'),
     },
     providerKeys: {
       gemini: splitEnvKeys(env.GEMINI_API_KEYS, env.GEMINI_API_KEY, env.GOOGLE_API_KEY),
@@ -428,7 +449,7 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
       fal: splitEnvKeys(env.FAL_API_KEYS, env.FAL_KEY, env.FAL_API_KEY, env.FAL_VIDEO_API_KEYS),
       wavespeed: splitEnvKeys(env.WAVESPEED_API_KEYS, env.WAVESPEED_API_KEY, env.WAVESPEED_VIDEO_API_KEYS),
       openai_compat: splitEnvKeys(env.OPENAI_COMPAT_VIDEO_API_KEYS, env.OPENAI_COMPAT_VIDEO_API_KEY),
-      // Adaptadores directos de vÃ­deo (video-catalog/adapters/direct.ts). Mismos nombres que el .env del usuario.
+      // Adaptadores directos de vídeo (video-catalog/adapters/direct.ts). Mismos nombres que el .env del usuario.
       kling: splitEnvKeys(env.KLING_API_KEYS),
       runway: splitEnvKeys(env.RUNWAY_API_KEYS),
       luma: splitEnvKeys(env.LUMA_API_KEYS),
@@ -438,7 +459,7 @@ export function loadGatewayConfig(env: NodeJS.ProcessEnv = process.env): Gateway
       vidu: splitEnvKeys(env.VIDU_API_KEYS),
       krea: splitEnvKeys(env.KREA_API_KEYS),
     },
-    elevenLabsDefaultVoiceId: (env.ELEVENLABS_DEFAULT_VOICE_ID || 'pNInz6obpgDQGcFmaJgB').trim(),
+    elevenLabsDefaultVoiceId: (env.ELEVENLABS_DEFAULT_VOICE_ID || 'ZDVxIpoLEbnrGgDlyJil').trim(),
     shotstackStage: (env.SHOTSTACK_STAGE || 'v1').trim(),
     cloudinary: {
       cloudName: (env.CLOUDINARY_CLOUD_NAME || '').trim(),
@@ -455,4 +476,5 @@ export function persistEnginesConfig(config: GatewayConfig): void {
   fs.mkdirSync(path.dirname(config.enginesFilePath), { recursive: true });
   fs.writeFileSync(config.enginesFilePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8');
 }
+
 

@@ -1,5 +1,7 @@
-import { Clapperboard, Sparkles } from 'lucide-react';
-import type { EditorMode, EngineStatusMap, StudioProject, StudioScene } from '../../studio/types.ts';
+import { Sparkles } from 'lucide-react';
+import { CreateWithTeamCard } from './CreateWithTeamCard.tsx';
+import type { DirectorBriefDraft } from '../../studio/directorMode.ts';
+import type { AspectRatio, EditorMode, EngineStatusMap, StudioProject, StudioScene } from '../../studio/types.ts';
 import { formatTimecode } from '../../studio/validators.ts';
 import { RadarV9FormulaBadge } from './RadarV9LibraryPanel.tsx';
 
@@ -13,7 +15,9 @@ interface StepScriptPanelProps {
   onUpdateScene: (sceneId: string, patch: Partial<StudioScene>) => void;
   onSelectScene: (sceneId: string) => void;
   onGenerateConceptPipeline: (advanceToStep2?: boolean) => Promise<void>;
-  onProduceAutoVideo?: () => Promise<void>;
+  onAspectChange: (aspect: AspectRatio) => void;
+  onWriteScript: (idea: string) => Promise<string | null>;
+  onCreateWithTeam: (draft: DirectorBriefDraft) => Promise<void>;
 }
 
 export function StepScriptPanel({
@@ -26,12 +30,15 @@ export function StepScriptPanel({
   onUpdateScene,
   onSelectScene,
   onGenerateConceptPipeline,
-  onProduceAutoVideo,
+  onAspectChange,
+  onWriteScript,
+  onCreateWithTeam,
 }: StepScriptPanelProps) {
   const m2Providers = engineStatus?.m2.activeProviders || [];
 
   return (
     <div className="space-y-3">
+      <CreateWithTeamCard aspect={project.aspect} busyAction={busyAction} online={Boolean(engineStatus?.online && engineStatus.authOk !== false)} onAspectChange={onAspectChange} onWriteScript={onWriteScript} onCreate={onCreateWithTeam} />
       <RadarV9FormulaBadge />
       {project.radar?.viralSkeleton && (
         <div className="px-2.5 py-2 rounded-md bg-vf-card border border-vf-accent/25 text-vf-xs text-vf-subtle">
@@ -42,7 +49,7 @@ export function StepScriptPanel({
 
       <div>
         <label htmlFor="vf-ai-instruction" className="block text-vf-xs font-semibold text-vf-text mb-1">
-          Dirección creativa / Prompt para M2
+          Indicaciones de estilo para el equipo
         </label>
         <textarea
           id="vf-ai-instruction"
@@ -53,7 +60,7 @@ export function StepScriptPanel({
           className="w-full rounded-md bg-vf-card border border-white/[0.1] p-2 text-vf-sm text-vf-text focus:outline-none focus:border-vf-accent resize-none"
         />
         <p className="text-vf-2xs text-vf-muted mt-1">
-          Solo guía a M2. Nunca se imprime como subtítulo en tu video.
+          Solo son una guía: no se leen ni se imprimen en el vídeo.
         </p>
       </div>
 
@@ -174,27 +181,13 @@ export function StepScriptPanel({
         type="button"
         disabled={busyAction === 'script' || busyAction === 'produce_auto'}
         onClick={() => onGenerateConceptPipeline(false)}
-        className="w-full h-8 rounded-md bg-vf-accent hover:bg-vf-accent-strong disabled:opacity-50 text-vf-on-accent text-vf-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+        className="w-full h-8 rounded-md bg-vf-card hover:bg-vf-raised border border-white/[0.14] disabled:opacity-50 text-vf-text text-vf-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
       >
         <Sparkles className="w-3.5 h-3.5" />
         {busyAction === 'script'
           ? 'Planificando escenas y B-roll M3...'
-          : 'Generar concepto y plan de escenas (M2)'}
+          : 'Montar a mano: crear solo las escenas editables'}
       </button>
-
-      {onProduceAutoVideo && (
-        <button
-          type="button"
-          disabled={busyAction === 'script' || busyAction === 'produce_auto'}
-          onClick={() => void onProduceAutoVideo()}
-          className="w-full h-8 rounded-md bg-vf-card hover:bg-vf-raised border border-vf-accent/35 disabled:opacity-50 text-vf-accent text-vf-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Clapperboard className="w-3.5 h-3.5" />
-          {busyAction === 'produce_auto'
-            ? 'Produciendo video completo (M2 → M3 → Voz → FFmpeg)...'
-            : 'Producir Video Completo Automático (M2 → M3 → Voz → FFmpeg)'}
-        </button>
-      )}
 
       <div className="border-t border-white/[0.08] pt-3 space-y-2">
         <div className="flex items-center justify-between">

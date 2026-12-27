@@ -118,9 +118,9 @@ test('Director Visual: movimiento → vídeo IA, real → archivo, abstracto →
   assert.equal(motion.filter((m) => m.prefer === 'ai_video').length, 6); // dentro del tope actual de vídeo IA por vídeo
   assert.match(motion[5].why, /movimiento que una foto no cuenta/);
   const noVideo = planSceneMix([{ text: 'Las olas rompen con fuerza' }], { aiVideo: false, aiImage: true, stock: true });
-  assert.equal(noVideo[0].prefer, 'ai_image');
-  assert.deepEqual(sceneLadder(caps, 'ai_video'), ['ai_video', 'ai_image', 'stock', 'text']);
-  assert.deepEqual(sceneLadder(caps, 'ai_image'), ['ai_image', 'ai_video', 'stock', 'text']);
+  assert.equal(noVideo[0].prefer, 'stock', 'sin vídeo IA, primero el material real');
+  assert.deepEqual(sceneLadder(caps, 'ai_video'), ['ai_video', 'stock', 'ai_image', 'text']);
+  assert.deepEqual(sceneLadder(caps, 'ai_image'), ['ai_image', 'stock', 'ai_video', 'text']);
 });
 
 test('montaje: un clip IA de 3 s en una escena de 5 s va a cámara lenta (sin salto de bucle) y FFmpeg lo acepta', () => {

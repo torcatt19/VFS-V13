@@ -826,7 +826,8 @@ test('End-to-End Audiovisual Production Flow: M1 ViralSkeleton -> M2 Concept/Sce
 
       // Poll until local FFmpeg finishes encoding the real MP4
       let finalJob: { status: string; outputUrl?: string; error?: string } = exportRes.json().job;
-      for (let i = 0; i < 40 && (finalJob.status === 'queued' || finalJob.status === 'processing'); i++) {
+      // La exportación vertical mide y corrige la sonoridad en una segunda pasada: hasta 60 s.
+      for (let i = 0; i < 240 && (finalJob.status === 'queued' || finalJob.status === 'processing'); i++) {
         await new Promise((r) => setTimeout(r, 250));
         const stRes = await app.inject({
           method: 'GET',
@@ -1354,10 +1355,9 @@ test('Windows FFmpeg (3) path security, ffprobe sibling resolution, M2 OpenRoute
   assert.throws(() => assertSafeBinaryPath(`${winFfmpeg};whoami`), /no permitidos|inválida/i);
   assert.throws(() => assertSafeBinaryPath('ffmpeg & calc.exe'), /no permitidos|inválida/i);
 
-  // 2) Default TTS priority prioritizes Edge Neural TTS -> local Windows -> Gemini -> OpenAI (without ElevenLabs)
+  // 2) Orden de voces por defecto: ElevenLabs (la voz elegida por el dueño, solo si hay clave) -> Edge -> Windows
   const defaultCfg = loadGatewayConfig({ NODE_ENV: 'test', LICENSE_TOKENS: 'tok_1:pro:50' });
-  assert.equal(defaultCfg.engines.render.ttsPriority[0], 'edge_tts');
-  assert.equal(defaultCfg.engines.render.ttsPriority[1], 'local_windows');
+  assert.deepEqual(defaultCfg.engines.render.ttsPriority.slice(0, 3), ['elevenlabs', 'edge_tts', 'local_windows']);
   assert.ok(defaultCfg.engines.render.videoPriority.includes('replicate'));
   assert.ok(defaultCfg.engines.render.videoPriority.includes('ffmpeg_local'));
   assert.equal(defaultCfg.defaultModels.groq, 'llama-3.3-70b-versatile');
@@ -1411,12 +1411,12 @@ test('Windows FFmpeg (3) path security, ffprobe sibling resolution, M2 OpenRoute
       { durationSec: 3, narration: 'Secreto oculto hoy', caption: 'Hook' },
       { durationSec: 3, narration: 'Mira este resultado', caption: 'Reveal' },
     ],
-    ctaText: 'Guarda este video',
+    ctaText: 'Comparte tu teoría',
   });
   assert.match(ass, /\[Script Info\]/);
   assert.match(ass, /&H0015CCFA/);
   assert.match(ass, /Dialogue: 0,/);
-  assert.match(ass, /Dialogue: 1,.*Guarda este video/);
+  assert.match(ass, /Dialogue: 1,.*Comparte tu teoría/);
 
   const tmpMusic = path.join(os.tmpdir(), `vf_music_${Date.now()}.wav`);
   try {

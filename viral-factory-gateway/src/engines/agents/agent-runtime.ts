@@ -1,11 +1,14 @@
 ﻿import type { RouteDeps } from '../../routes/types.js';
 import { CloudflareTextGenerator } from '../render/text-gen-cloudflare.js';
 import { STRATEGIES, VOICE_IDS, type Brief, type DirectorInput } from '../render/director.js';
+import { loadCharacterStory } from '../render/character-story.js';
 import type { LadderCapabilities, SceneMediaSpec } from '../render/scene-media.js';
 import { agentsEnabled, createAgentLlm } from './agent-llm.js';
 import { createMosaic } from './media-probe.js';
+import { isSolemnStory } from '../render/story-tone.js';
 import { activityBus } from './activity-bus.js';
 import { directorPlanToBody, runDirectorAgent, type DirectorPlanV2 } from './director-agent.js';
+import type { AgentRemixContext } from '../media/source-remix.js';
 import { runProducerAgent, type LockedMix, type ProductionMix } from './producer-agent.js';
 import type { AgentLlm, AgentTrace, SceneStyle } from './types.js';
 
@@ -37,7 +40,8 @@ type Body = Record<string, unknown> & { sceneMedia: Brief['body']['sceneMedia'];
 
 const MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
 const SUBTITLES = ['hormozi', 'minimalist', 'gaming', 'cinema'];
-const VOICE_PROVIDERS = ['auto', 'edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'];
+const DEFAULT_ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_DEFAULT_VOICE_ID || 'ZDVxIpoLEbnrGgDlyJil';
+const VOICE_PROVIDERS = ['elevenlabs', 'auto', 'edge_tts', 'local_windows', 'gemini', 'openai'];
 
 /** Clave de las rutas que permite este intento: si cambia, un plan guardado ya no sirve. */
 export function routeKeyFor(rawCaps: LadderCapabilities, attempt: number): string {
@@ -49,6 +53,8 @@ export function routeKeyFor(rawCaps: LadderCapabilities, attempt: number): strin
 export function lockedFromInput(input: DirectorInput, body: { music?: unknown } | Record<string, unknown>): LockedMix {
   const locked: LockedMix = {};
   if (input.voice === 'femenina' || input.voice === 'masculina') locked.voiceId = VOICE_IDS[input.voice];
+  const charStory = input.character?.id ? loadCharacterStory(input.character.id) : null;
+  if (!locked.voiceId && charStory?.storyCatalog?.defaultVoiceId) locked.voiceId = charStory.storyCatalog.defaultVoiceId;
   if (input.subtitleStyle && input.subtitleStyle !== 'auto') locked.subtitleStyle = input.subtitleStyle;
   if (input.withMusic === false || body.music === 'none') locked.music = 'none';
   return locked;
@@ -79,7 +85,8 @@ export function applyProducerMix(body: Body, mix: ProductionMix, input: Director
   const style: SceneStyle[] = Array.isArray(out.sceneStyle) ? [...(out.sceneStyle as SceneStyle[])] : [];
   for (let i = 0; i < n; i++) style[i] = { ...(style[i] ?? {}), ...(mix.sfxByScene[i] ? { sfx: mix.sfxByScene[i] } : {}) };
   out.sceneStyle = style;
-  if (mix.characterMode && out.character && input.character && input.character.mode === 'auto') {
+  // En una historia de tono serio se deja «auto»: produce-local lo omite, y una posición fija lo haría salir.
+  if (mix.characterMode && out.character && input.character && input.character.mode === 'auto' && !isSolemnStory(input.text)) {
     out.character = { ...out.character, mode: mix.characterMode };
   }
   return out;
@@ -98,6 +105,8 @@ export interface AgentsOutcome {
 export async function runAgents(a: {
   llm: AgentLlm; licenseId: string; input: DirectorInput; brief: Brief; rawCaps: LadderCapabilities; attempt: number;
   radarBlock: string; cachedPlan?: DirectorPlanV2 | null;
+  /** Clips reales opcionales de Video Remix disponibles para el Director. */
+  remixContext?: AgentRemixContext | null;
   /** Mezcla ya decidida en un intento anterior (null = ya cayó a reglas): no se vuelve a llamar al Productor. */
   cachedMix?: ProductionMix | null;
   /** Reintento dirigido sin plan guardado: no se vuelve a llamar al Director. */
@@ -123,7 +132,7 @@ export async function runAgents(a: {
   if (!plan && !textOnly) {
     say({ licenseId, agent: 'director', stage: 'director', state: 'working', text: 'Planificando cada escena' });
     try {
-      plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), caps: rawCaps, attempt, radarBlock: a.radarBlock, direction: input.studio?.direction, character: !!input.character, trace: trace('director') });
+      plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: input.purpose, platform: String(input.platform ?? ''), caps: rawCaps, attempt, radarBlock: a.radarBlock, direction: input.studio?.direction, character: !!input.character, trace: trace('director'), remixBlock: a.remixContext?.promptBlock, remixClips: a.remixContext?.clips });
     } catch { plan = null; }
     if (plan && plan.scenes.length !== n) plan = null;
   }
@@ -133,8 +142,11 @@ export async function runAgents(a: {
     const overrides = Array.isArray(input.sceneOverrides) && input.sceneOverrides.length === n ? input.sceneOverrides : undefined;
     const sceneMedia = planned.sceneMedia.map((m, i) => (overrides?.[i] ? { ...overrides[i] } : m)) as Body['sceneMedia'];
     body = { ...body, sceneMedia, sceneStyle: planned.sceneStyle };
-    notes.director = `Plan por IA${plan.meta ? ` (${plan.meta.provider})` : ''}: ${plan.style ? `estilo «${plan.style.slice(0, 80)}», ` : ''}ritmo ${plan.pacing}, ${n} escenas planificadas.`;
-    say({ licenseId, agent: 'director', stage: 'director', state: 'handoff', to: 'producer', text: `Plan listo (${plan.pacing}); paso al Productor` });
+    const remixAvail = a.remixContext?.clips.length ?? 0;
+    const remixUsed = plan.scenes.filter((sc) => Boolean(sc.remixClipUrl)).length;
+    const remixSuffix = remixAvail > 0 ? (remixUsed > 0 ? ` Remix: reutilizó ${remixUsed} de ${remixAvail} clips reales.` : ` Remix: evaluó ${remixAvail} clips y eligió otras rutas.`) : '';
+    notes.director = `Plan por IA${plan.meta ? ` (${plan.meta.provider})` : ''}: ${plan.style ? `estilo «${plan.style.slice(0, 80)}», ` : ''}ritmo ${plan.pacing}, ${n} escenas planificadas.${remixSuffix}`;
+    say({ licenseId, agent: 'director', stage: 'director', state: 'handoff', to: 'producer', text: `Plan listo (${plan.pacing})${remixAvail > 0 ? ` · Remix ${remixUsed}/${remixAvail}` : ''}; paso al Productor` });
   } else {
     say({ licenseId, agent: 'director', stage: 'director', state: 'rules', text: 'Director: reglas' });
   }
@@ -158,4 +170,5 @@ export async function runAgents(a: {
   say({ licenseId, stage: 'producer', state: 'done', text: `agentsRun: director=${agentsRun.director}, producer=${agentsRun.producer}` });
   return { body: body as Brief['body'], plan, routeKey, agentsRun, notes, mix };
 }
+
 

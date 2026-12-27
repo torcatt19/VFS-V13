@@ -37,6 +37,7 @@ import type {
 import { buildSmartStockQuery } from '../studio/validators.ts';
 import { GatewayStatusDrawer } from './resources/GatewayStatusDrawer.tsx';
 import { VideoAiTab } from './resources/VideoAiTab.tsx';
+import { SourceRemixPanel } from './resources/SourceRemixPanel.tsx';
 
 interface LeftResourcesPanelProps {
   project: StudioProject;
@@ -123,6 +124,7 @@ export function LeftResourcesPanel({
   const [gifResults, setGifResults] = useState<MediaAsset[]>([]);
   const [uploadedAssets, setUploadedAssets] = useState<MediaAsset[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [showRemix, setShowRemix] = useState(false);
 
   useEffect(() => {
     if (!activeScene) return;
@@ -178,7 +180,7 @@ export function LeftResourcesPanel({
   }
 
   return (
-    <aside className="w-[316px] shrink-0 bg-vf-panel border-r border-white/[0.08] flex flex-col min-h-0">
+    <aside className="w-[270px] xl:w-[316px] shrink-0 bg-vf-panel border-r border-white/[0.08] flex flex-col min-h-0">
       {/* Category & Fixed Style Anchor Selectors */}
       <div className="p-3 border-b border-white/[0.08] space-y-2 shrink-0">
         <div className="grid grid-cols-2 gap-2">
@@ -581,6 +583,22 @@ export function LeftResourcesPanel({
                 Se asigna directo a la escena activa
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRemix((v) => !v)}
+              className="w-full px-3 py-2 rounded-md border border-vf-accent/50 bg-vf-card hover:bg-vf-accent/10 text-vf-sm font-medium text-vf-accent cursor-pointer transition-colors"
+            >
+              {showRemix ? 'Ocultar Video Remix' : 'Analizar y recortar vídeo (Remix)'}
+            </button>
+
+            {showRemix && (
+              <SourceRemixPanel
+                gatewayConfig={gatewayConfig}
+                objective={project.title || ''}
+                onApplyClipToScene={onApplyMediaToActiveScene}
+              />
+            )}
 
             {uploadedAssets.length > 0 && (
               <div className="space-y-1.5">

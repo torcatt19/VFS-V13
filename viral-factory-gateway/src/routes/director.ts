@@ -4,11 +4,13 @@ import { spawnSync } from 'node:child_process';
 import type { FastifyInstance } from 'fastify';
 import { redactSecrets } from '../core/security.js';
 import { buildBrief, parseStudioChoices, studioBody, MAX_ATTEMPTS, PLATFORMS, PURPOSES, routeNames, STRATEGIES, type DirectorInput } from '../engines/render/director.js';
+import { isMontageTimeout } from '../engines/render/ffmpeg-run.js';
 import { normalizeSceneMedia } from '../engines/render/scene-media.js';
 import type { LadderCapabilities, SceneMediaSpec } from '../engines/render/scene-media.js';
 import { blenderEnabled, findBlenderBin } from '../engines/render/blender-scenes.js';
 import { CloudflareTextGenerator } from '../engines/render/text-gen-cloudflare.js';
 import { planStoryboard, type Storyboard } from '../engines/render/storyboard.js';
+import { buildStrictPersonaContract, formatCharacterStoryBlock, loadCharacterStory, summarizeCharacterStory } from '../engines/render/character-story.js';
 import { auditScript, buildScriptPrompt, buildScriptRepairPrompt, cleanScript, templateScript, validateIdea } from '../engines/render/script-writer.js';
 import { purposeById } from '../engines/render/director.js';
 import { analyzePastedText, extractDurationSec, wordsForDuration } from '../engines/render/text-intent.js';
@@ -22,9 +24,11 @@ import { hashText, PlanCache } from '../engines/agents/plan-cache.js';
 import { applyInspectionFixes, derivePlanFromMedia, effectiveCaps } from '../engines/agents/targeted-fix.js';
 import type { InspectionIssue } from '../engines/agents/inspector-agent.js';
 import { activityBus } from '../engines/agents/activity-bus.js';
+import { briefToScenes, completeVisuals, interpretBrief, parseBriefScenes, validateBriefText } from '../engines/render/video-brief.js';
 import { polishScriptCached } from '../engines/render/script-polish-cache.js';
+import { buildRemixContextForAgents } from '../engines/media/source-remix.js';
 
-interface Run { licenseId: string; input: DirectorInput; attempt: number; storyboard?: Storyboard; plan?: DirectorPlanV2 | null; planRouteKey?: string; mix?: ProductionMix | null; useRadarFormulas?: boolean; targetedRetries?: number }
+interface Run { licenseId: string; input: DirectorInput; attempt: number; storyboard?: Storyboard; plan?: DirectorPlanV2 | null; planRouteKey?: string; mix?: ProductionMix | null; useRadarFormulas?: boolean; targetedRetries?: number; /** Ya se repitió una vez por un fallo del montaje. */ montageRetried?: boolean }
 
 // sceneOverrides: null = «el Director decide»; un objeto válido sustituye el sceneMedia de esa escena. Lo inválido pasa a null.
 const OVERRIDE_KINDS = ['text', 'image', 'video', 'stock', 'ai', 'ai_image', 'stickman', 'blender', 'auto'] as const;
@@ -85,6 +89,7 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
 
   const parseInput = (raw: unknown): DirectorInput => {
     const b = (raw || {}) as Record<string, unknown>;
+    const briefScenes = parseBriefScenes(b.briefScenes);
     return {
       text: String(b.text || ''),
       purpose: String(b.purpose || '') as DirectorInput['purpose'],
@@ -98,6 +103,9 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
       visualStyle: b.visualStyle === 'stickman' ? 'stickman' : 'auto',
       ...parseCharacter(b.character),
       ...parseSceneOverrides(b.sceneOverrides),
+      ...(briefScenes.length ? { briefScenes } : {}),
+      ...(typeof b.sourceRemixAssetId === 'string' && /^[A-Za-z0-9._-]{3,120}$/.test(b.sourceRemixAssetId.trim()) ? { sourceRemixAssetId: b.sourceRemixAssetId.trim() } : {}),
+      ...(typeof b.useRemixClips === 'boolean' ? { useRemixClips: b.useRemixClips } : {}),
       ...parseSharedPrefFields(b),
       ...(parseStudioChoices(b.studio) ? { studio: parseStudioChoices(b.studio) } : {}),
     };
@@ -134,11 +142,18 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
       if (agentsEnabled() && llm.available()) {
         try {
           const useRadar = (req.body as { useRadarFormulas?: unknown } | undefined)?.useRadarFormulas === true;
-          const plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: screened.input.purpose, platform: String(screened.input.platform ?? ''), caps, attempt: 1, radarBlock: useRadar ? getRadarV9PromptBlock(rec.licenseId) : '', character: !!screened.input.character, trace: { agent: 'director', licenseId: rec.licenseId } });
+          const remixCtx = buildRemixContextForAgents({ licenseId: rec.licenseId, sourceRemixAssetId: screened.input.sourceRemixAssetId, useRemixClips: screened.input.useRemixClips });
+          const plan = await runDirectorAgent(llm, { sceneTexts: brief.sceneTexts, purpose: screened.input.purpose, platform: String(screened.input.platform ?? ''), caps, attempt: 1, radarBlock: (() => {
+        const st = screened.input.character?.id ? loadCharacterStory(screened.input.character.id) : null;
+        const lock = buildStrictPersonaContract(st);
+        if (lock) return lock.promptDirective;
+        return [useRadar ? getRadarV9PromptBlock(rec.licenseId) : '', formatCharacterStoryBlock(st)].filter(Boolean).join('\n\n');
+      })(), character: !!screened.input.character, trace: { agent: 'director', licenseId: rec.licenseId }, remixBlock: remixCtx?.promptBlock, remixClips: remixCtx?.clips });
           if (plan && plan.scenes.length === brief.sceneTexts.length) planFields = { plan, planId: planCache.put(rec.licenseId, hashText(screened.input.text), plan) };
         } catch { /* sin plan: reglas */ }
       }
-      return { ok: true, ...planFields, sceneTexts: brief.sceneTexts, sceneDurations: brief.plan.scenes.map((s) => s.durationSec), scenes: brief.plan.scenes.length, totalDurationSec: brief.plan.totalDurationSec, aspectRatio: brief.aspectRatio, routes: brief.routes, agents: brief.agents, upgrades: brief.upgrades };
+      const activeStory = screened.input.character?.id ? loadCharacterStory(screened.input.character.id) : null;
+      return { ok: true, characterStory: summarizeCharacterStory(activeStory), ...planFields, sceneTexts: brief.sceneTexts, sceneDurations: brief.plan.scenes.map((s) => s.durationSec), scenes: brief.plan.scenes.length, totalDurationSec: brief.plan.totalDurationSec, aspectRatio: brief.aspectRatio, routes: brief.routes, agents: brief.agents, upgrades: brief.upgrades };
     } catch (err) {
       return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Texto inválido.' });
     }
@@ -149,6 +164,11 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
    * Instrucciones puras → 422 con la idea para escribir el guion (no se narra nada). Mezcla → se quitan las órdenes.
    */
   async function screenText(input: DirectorInput, licenseId: string): Promise<{ input: DirectorInput; removed: string[] } | { error: { code: 'LOOKS_LIKE_INSTRUCTIONS'; error: string; idea?: string; targetDurationSec?: number; instructions: string[] } }> {
+    if (input.briefScenes?.length) {
+      const briefScenes = await completeVisuals(getAgentLlm(deps, getTextGen()), input.briefScenes, { agent: 'director', licenseId });
+      const { lost: _lost, ...plan } = briefToScenes(briefScenes);
+      return { input: { ...input, briefScenes, ...plan }, removed: [] };
+    }
     const intent = analyzePastedText(input.text);
     if (intent.kind === 'instructions') {
       return { error: { code: 'LOOKS_LIKE_INSTRUCTIONS', error: 'Lo que pegaste parecen instrucciones para hacer el vídeo, no el texto que se va a decir. No lo leeré en voz alta: usa «Solo tengo una idea» y escribo el guion por ti.', ...(intent.idea ? { idea: intent.idea } : {}), ...(intent.targetDurationSec ? { targetDurationSec: intent.targetDurationSec } : {}), instructions: intent.instructions.slice(0, 8) } };
@@ -178,6 +198,11 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
     const screened = await screenText(input, licenseId);
     if ('error' in screened) return reply.code(422).send({ ok: false, ...screened.error, attempt });
     input = screened.input;
+    // Las imágenes las fijó la persona: al corregir una escena no se cambia lo pedido, se busca otra toma de lo mismo.
+    if (targeted && input.briefScenes && input.sceneOverrides) {
+      const bad = new Set(targeted.map((it) => it.scene));
+      input = { ...input, sceneOverrides: input.sceneOverrides.map((m, i) => (m && bad.has(i) && m.kind !== 'text' ? { ...m, variant: Math.min(5, (m.variant ?? 0) + 2) } : m)) };
+    }
     let brief: ReturnType<typeof buildBrief>;
     let caps: LadderCapabilities;
     try {
@@ -209,7 +234,7 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
         fixedPlan = applyInspectionFixes(previous.plan, targeted, effCaps, baseVariants);
         cachedPlan = fixedPlan;
       }
-      outcome = await runAgents({ llm: getAgentLlm(deps, getTextGen()), licenseId, input, brief, rawCaps: caps, attempt, radarBlock: useRadarFormulas ? getRadarV9PromptBlock(licenseId) : '', cachedPlan, cachedMix: targeted ? (previous?.mix ?? null) : previous?.mix, skipDirector: !!targeted && !fixedPlan });
+      outcome = await runAgents({ llm: getAgentLlm(deps, getTextGen()), licenseId, input, brief, rawCaps: caps, attempt, radarBlock: useRadarFormulas ? getRadarV9PromptBlock(licenseId) : '', cachedPlan, remixContext: buildRemixContextForAgents({ licenseId, sourceRemixAssetId: input.sourceRemixAssetId, useRemixClips: input.useRemixClips }), cachedMix: targeted ? (previous?.mix ?? null) : previous?.mix, skipDirector: !!targeted && !fixedPlan });
       brief = { ...brief, body: outcome.body };
     } catch { outcome = undefined; }
     // Sin plan aplicado (el Director cayó a reglas o no hay IA): se corrige un plan derivado del sceneMedia que se envía.
@@ -227,13 +252,13 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
       method: 'POST',
       url: '/v1/render/produce-local',
       headers: { authorization: req.headers.authorization || '', 'content-type': 'application/json' },
-      payload: { ...brief.body, ...studioBody(input.studio, brief.body), ...(input.videoBudgetUsd && attempt === 1 ? { videoBudgetUsd: input.videoBudgetUsd } : {}), idempotencyKey: `dir_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}_a${attempt}` },
+      payload: { ...brief.body, ...studioBody(input.studio, brief.body), ...(input.briefScenes ? { scriptReviewed: true } : {}), ...(!(brief.body as { finishPreset?: unknown }).finishPreset && (brief.aspectRatio === '16:9' || agentsEnabled()) ? { sceneReview: true } : {}), ...(input.videoBudgetUsd && attempt === 1 ? { videoBudgetUsd: input.videoBudgetUsd } : {}), idempotencyKey: `dir_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}_a${attempt}` },
     });
     const out = res.json() as { ok?: boolean; job?: { id: string }; error?: string };
     if (res.statusCode >= 400 || !out.job?.id) {
       return reply.code(res.statusCode >= 400 ? res.statusCode : 502).send({ ok: false, error: out.error || 'No se pudo iniciar la producción.', attempt });
     }
-    remember(out.job.id, { licenseId, input, attempt, storyboard: brief.storyboard, plan: outcome?.plan ?? null, planRouteKey: outcome?.routeKey, mix: outcome?.mix, useRadarFormulas, targetedRetries: targeted ? Math.max(1, targetedCount ?? 0, previous?.targetedRetries ?? 0) : (previous?.targetedRetries ?? 0) });
+    remember(out.job.id, { licenseId, input, attempt, storyboard: brief.storyboard, plan: outcome?.plan ?? null, planRouteKey: outcome?.routeKey, mix: outcome?.mix, useRadarFormulas, montageRetried: previous?.montageRetried, targetedRetries: targeted ? Math.max(1, targetedCount ?? 0, previous?.targetedRetries ?? 0) : (previous?.targetedRetries ?? 0) });
     // El conteo viaja también en el trabajo nuevo: sobrevive a reinicios y a la expulsión de `runs`.
     if (targeted) setJobTargetedRetries(out.job.id, Math.max(1, targetedCount ?? 0, previous?.targetedRetries ?? 0));
     const targetedNote = targeted ? [{ agent: 'calidad' as const, text: `Reintento dirigido: corrijo solo lo que halló el Inspector (${targeted.length} ${targeted.length === 1 ? 'problema' : 'problemas'}) y conservo el resto del vídeo, la mezcla y la estrategia del intento ${attempt}.` }] : [];
@@ -302,6 +327,16 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
         }
       }
     }
+    // Si solo falló el montaje, las escenas estaban bien: se repite con la misma calidad, una vez por vídeo.
+    if (job.status === 'failed' && known && !known.montageRetried && isMontageTimeout(String(job.error || ''))) {
+      known.montageRetried = true;
+      let ok = false;
+      try {
+        const res = await launch(req, reply, rec.licenseId, input, attempt, undefined, known, undefined, radar);
+        ok = reply.statusCode < 400;
+        return res;
+      } finally { if (!ok) known.montageRetried = false; }
+    }
     if (attempt >= STRATEGIES.length) return reply.code(409).send({ ok: false, exhausted: true, error: 'Ya se agotaron las rutas de respaldo.' });
     const why = job.status === 'failed' ? redactSecrets(String(job.error || 'fallo sin detalle')) : 'el control de calidad detectó un clip vacío, negro o congelado';
     return launch(req, reply, rec.licenseId, input, attempt + 1, why, known, undefined, (body as { useRadarFormulas?: unknown }).useRadarFormulas === true || known?.useRadarFormulas === true);
@@ -351,6 +386,19 @@ export function registerDirectorRoutes(app: FastifyInstance, deps: RouteDeps): v
       routes,
       summary: ffOk ? (routes.length > 1 ? `Hoy tu equipo puede usar: ${routes.join(', ')}. Lo mejor disponible: ${best}.` : 'Hoy tu equipo solo puede hacer vídeos con tarjetas animadas de texto. Mira abajo cómo mejorarlo gratis.') : 'Falta el montaje de vídeo (FFmpeg): todavía no se puede crear nada.',
     };
+  });
+
+  /** «Tengo instrucciones»: separa lo que se dice, lo que se ve y los ajustes. No crea el vídeo ni cobra créditos: la persona lo revisa antes. */
+  app.post('/v1/director/interpret', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const b = (req.body || {}) as { text?: unknown; purpose?: unknown; durationSec?: unknown };
+    const v = validateBriefText(b.text);
+    if (!v.ok) return reply.code(400).send({ ok: false, error: v.error });
+    const sec = Number(b.durationSec);
+    const brief = await interpretBrief(getAgentLlm(deps, getTextGen()), v.text, { purpose: purposeById(b.purpose)?.id, ...(sec >= 5 && sec <= 600 ? { durationSec: Math.round(sec) } : {}), trace: { agent: 'director', licenseId: rec.licenseId } });
+    if (!brief) return reply.code(503).send({ ok: false, code: 'brief_unreadable', error: 'Ahora mismo la IA de texto no pudo entender tus instrucciones. Prueba otra vez o escríbelas así, línea a línea: «Escena 1», «Voz: lo que se dice», «Se ve: lo que aparece».' });
+    return { ok: true, brief };
   });
 
   /** «Solo tengo una idea»: guion con IA de texto gratuita (Cloudflare) o, si no hay/falla, una plantilla genérica etiquetada. No cobra créditos. */

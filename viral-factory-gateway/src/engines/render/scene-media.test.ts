@@ -68,8 +68,8 @@ test('pickStockItem prefiere la orientación pedida, el vídeo y descarta lo no 
   const beach = item({ id: 'beach', title: 'Tropical beach and ocean', width: 1080, height: 1920 });
 
   assert.equal(pickStockItem([beach, astronaut], '9:16', true, 'astronaut mars')?.id, 'astronaut');
-  assert.equal(pickStockItem([beach], '9:16', true, 'astronaut mars'), undefined);
-  assert.equal(pickStockItem([beach, astronaut], '9:16', true, 'tokyo night neon')?.id, undefined);
+  assert.ok(pickStockItem([beach], '9:16', true, 'astronaut mars'), 'sin coincidencias de palabras (búsqueda en español, títulos en inglés) no se descarta todo');
+  assert.ok(pickStockItem([beach, astronaut], '9:16', true, 'tokyo night neon'));
   assert.equal(pickStockItem([beach], '9:16')?.id, 'beach');
 });
 

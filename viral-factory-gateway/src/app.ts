@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadGatewayConfig, type EngineId, type GatewayConfig } from './core/config.js';
 import { AuthManager, type CreditChargeMeta, type InternalLicenseRecord } from './core/auth.js';
 import { KeyPoolManager } from './core/key-pool.js';
@@ -219,9 +220,11 @@ export async function buildGatewayApp(
     }
   });
 
+  const rawMaxUploadMb = Number(process.env.VF_MAX_UPLOAD_MB || 150);
+  const maxUploadMb = Number.isFinite(rawMaxUploadMb) ? Math.max(25, Math.min(500, rawMaxUploadMb)) : 150;
   await app.register(multipart, {
     limits: {
-      fileSize: 25 * 1024 * 1024,
+      fileSize: Math.round(maxUploadMb * 1024 * 1024),
       files: 1,
     },
   });
@@ -331,8 +334,10 @@ export async function buildGatewayApp(
   registerEventRoutes(app, deps);
   registerRadarRoutes(app, deps);
   registerAgentRoutes(app, deps);
-  (new Function('u', 'return import(u)')('file:///C:/Users/LIDER2/Desktop/Nueva%20carpeta%20(3)/Viral%20Studio%20Factory/viral-factory-gateway/character-routes.mjs') as Promise<{ registerCharacterRoutes?: (a: unknown, d?: string) => void }>)
-    .then((m) => m.registerCharacterRoutes?.(app, 'C:/Users/LIDER2/Desktop/Nueva carpeta (3)/Viral Studio Factory/viral-factory-gateway'))
+  const gwRootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const characterRoutesUrl = pathToFileURL(path.join(gwRootDir, 'character-routes.mjs')).href;
+  (new Function('u', 'return import(u)')(characterRoutesUrl) as Promise<{ registerCharacterRoutes?: (a: unknown, d?: string) => void }>)
+    .then((m) => m.registerCharacterRoutes?.(app, gwRootDir))
     .catch(() => {});
 
   return { app, ctx };

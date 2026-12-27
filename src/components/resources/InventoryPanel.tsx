@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import type { GatewayConfig } from '../../studio/gatewayClient.ts';
 import { getInventory, type InventoryResponse, type InventoryState } from '../../studio/enginesClient.ts';
+import { connectRemoteGpu, disconnectRemoteGpu, getRemoteGpu, type RemoteGpuStatus } from '../../studio/remoteGpuClient.ts';
 
 const STATE_CLASS: Record<InventoryState, string> = {
   activo: 'text-vf-ok border-vf-ok/30 bg-vf-ok/10',
@@ -90,6 +91,7 @@ export function InventoryPanel({ gatewayConfig, online }: { gatewayConfig: Gatew
                             {it.unguardedSpend ? <span className="text-vf-warn"> · sin control de gasto</span> : null}
                           </div>
                           {it.state !== 'activo' && it.state !== 'configurado' && it.state !== 'disponible' ? <div className="text-vf-faint">{it.detail}</div> : null}
+                          {it.id === 'video_remote_gpu' ? <RemoteGpuConnect gatewayConfig={gatewayConfig} /> : null}
                         </li>
                       ))}
                     </ul>
@@ -103,6 +105,39 @@ export function InventoryPanel({ gatewayConfig, online }: { gatewayConfig: Gatew
           </p>
         </>
       )}
+    </div>
+  );
+}
+
+/** Kaggle como segunda GPU: el cuaderno muestra un código; se pega aquí y VFS lo usa mientras el cuaderno siga en marcha. */
+function RemoteGpuConnect({ gatewayConfig }: { gatewayConfig: GatewayConfig }) {
+  const [st, setSt] = useState<RemoteGpuStatus | null>(null);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const refresh = useCallback(async () => {
+    try { setSt(await getRemoteGpu(gatewayConfig)); } catch { setSt(null); }
+  }, [gatewayConfig]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const connect = async () => {
+    setBusy(true); setMsg(null);
+    try { const r = await connectRemoteGpu(gatewayConfig, code.trim()); setCode(''); setMsg(r.note || `Conectada: ${r.health?.gpu || r.host}.`); await refresh(); }
+    catch (err) { setMsg(err instanceof Error ? err.message : 'No se pudo conectar.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-1 space-y-1 rounded border border-white/[0.06] p-1.5" data-testid="vf-remote-gpu">
+      <div className={st?.connected ? 'text-vf-ok' : 'text-vf-muted'}>
+        {st?.connected ? `● Conectada · ${st.health?.gpu || st.host} · responde en ${st.health?.ms ?? '?'} ms` : `○ Sin conexión${st?.health?.error ? ` · ${st.health.error}` : ''}`}
+      </div>
+      <div className="flex gap-1">
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Pega el código del cuaderno de Kaggle (vfsgpu1.…)" className="flex-1 min-w-0 rounded bg-black/30 border border-white/10 px-1.5 py-0.5 text-vf-2xs text-vf-text" />
+        <button type="button" disabled={busy || code.trim().length < 10} onClick={() => void connect()} className="px-1.5 rounded border border-vf-accent/40 text-vf-accent disabled:opacity-40 cursor-pointer">{busy ? 'Comprobando…' : 'Conectar'}</button>
+        <button type="button" onClick={() => void refresh()} className="px-1.5 rounded border border-white/10 text-vf-muted cursor-pointer" aria-label="Comprobar conexión"><RefreshCw className="w-3 h-3" /></button>
+        {st?.source === 'codigo' ? <button type="button" onClick={() => void disconnectRemoteGpu(gatewayConfig).then(refresh)} className="px-1.5 rounded border border-white/10 text-vf-muted cursor-pointer">Quitar</button> : null}
+      </div>
+      {msg ? <div className="text-vf-faint">{msg}</div> : null}
+      <div className="text-vf-faint">El cuaderno está en tools/kaggle-worker/vfs_gpu_kaggle.ipynb. Cada sesión gasta horas de tu cupo de GPU de Kaggle.</div>
     </div>
   );
 }

@@ -89,7 +89,7 @@ test('args: native/cover sin difuminado; cover_pan recorta con x(t); blur solo u
   assert.match(gp.split(';').find((f) => f.startsWith('[1:v]'))!, /0\.65-0\.3\*t/);
 });
 
-test('args: sin finishPreset es identico byte a byte a la salida anterior', () => {
+test('args: sin finishPreset coinciden con la referencia (vertical llena la pantalla; horizontal como siempre)', () => {
   const golden = JSON.parse(fs.readFileSync(new URL('./fixtures/framing-golden.json', import.meta.url), 'utf8')) as { v916: string[]; v169: string[] };
   assert.deepEqual(buildLocalFfmpegArgs(mixedFramingParams('9:16')), golden.v916);
   assert.deepEqual(buildLocalFfmpegArgs({ ...mixedFramingParams('9:16'), finishPreset: undefined }), golden.v916);
@@ -129,7 +129,8 @@ test('FFmpeg real: 16:9 -> 1080x1920 con social_pro llena el cuadro (sin copia d
     assert.equal(dims, '1080,1920');
     const pro = topBandEdgeEnergy('pro.mp4', dir);
     const old = topBandEdgeEnergy('old.mp4', dir);
-    assert.ok(pro > old * 3, `banda superior: pro=${pro.toFixed(2)} difuminado=${old.toFixed(2)}`);
+    // En vertical ya no hay copia difuminada con o sin acabado: las dos bandas conservan el detalle de la fuente.
+    assert.ok(pro > 0.3 && old > 0.3, `banda superior: pro=${pro.toFixed(2)} sin acabado=${old.toFixed(2)}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -148,8 +149,8 @@ test('args social_pro: unsharp solo cuando cover amplia > 1.8x (720p si, 1080p n
   assert.ok(!/unsharp/.test(mk(1920, 1080)));
   assert.match(mk(1280, 720, 'image'), /unsharp=5:5:0\.6:5:5:0\.0/);
   assert.ok(!/unsharp/.test(mk(640, 360)) && /boxblur/.test(mk(640, 360)));
-  // sin preset nunca hay unsharp
-  assert.ok(!/unsharp/.test(graphOf(buildLocalFfmpegArgs({ ...mixedFramingParams(), inputFiles: [{ filePath: 'a.mp4', kind: 'video', durationSec: 3, kenBurns: true, caption: '', srcWidth: 1280, srcHeight: 720 }] }))));
+  // en horizontal sin preset nunca hay unsharp
+  assert.ok(!/unsharp/.test(graphOf(buildLocalFfmpegArgs({ ...mixedFramingParams('16:9'), inputFiles: [{ filePath: 'a.mp4', kind: 'video', durationSec: 3, kenBurns: true, caption: '', srcWidth: 1280, srcHeight: 720 }] }))));
 });
 
 test('FFmpeg real: cover_pan con una fuente de 1 s en una escena de 2 s mueve la ventana (primer y ultimo fotograma difieren)', (t) => {

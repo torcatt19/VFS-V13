@@ -141,6 +141,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { assertSafeBinaryPath } from '../../core/security.js';
 import type { ExportProjectPayload, SubtitleStyleId } from './export-validator.js';
+import { spokenTimes } from './story-clock.js';
 import { buildCharacterLayerFilters, subtitleBandFor, type CharacterOverlaySpec } from './character-layer.js';
 import { probeMediaWithMediabunny } from './mediabunny-probe.js';
 import { colorGradeFilter } from './free-tools.js';
@@ -484,7 +485,7 @@ export function buildViralAssSubtitles(params: {
   const marginSide = social ? Math.max(56, Math.ceil(params.width * 0.12)) : 56;
 
   // ASS colors use &HAABBGGRR
-  const styleCfg = (() => {
+  const baseCfg = (() => {
     if (social) {
       return {
         font: 'Arial',
@@ -576,6 +577,12 @@ export function buildViralAssSubtitles(params: {
     }
   })();
 
+  // En vertical (Reels, Shorts, TikTok) se lee en el móvil de un vistazo: como mucho 3 palabras, letra grande y sin caja.
+  // Cada estilo conserva su fuente y su color; el horizontal queda como siempre.
+  const styleCfg = !isHorizontal && !social
+    ? { ...baseCfg, fontSize: Math.max(84, baseCfg.fontSize), bold: -1, chunkSize: Math.min(3, baseCfg.chunkSize), borderStyle: 1, outline: Math.max(5, baseCfg.outline), shadow: Math.max(2, baseCfg.shadow) }
+    : baseCfg;
+
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -588,6 +595,8 @@ export function buildViralAssSubtitles(params: {
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Main,${styleCfg.font},${styleCfg.fontSize},${styleCfg.primary},${styleCfg.accent},${styleCfg.outlineColor},${styleCfg.backColor},${styleCfg.bold},${styleCfg.italic},0,0,100,100,0,0,${styleCfg.borderStyle},${styleCfg.outline},${styleCfg.shadow},2,${marginSide},${marginSide},${styleCfg.marginV},1`,
     `Style: CTA,${styleCfg.font},${isHorizontal ? 38 : 44},&H00181008,&H00181008,&H00EED322,&H00EED322,-1,0,0,0,100,100,0,0,3,12,0,2,${social ? marginSide : 60},${social ? marginSide : 60},${social ? Math.round(params.height * 0.2) : isHorizontal ? 28 : 135},1`,
+    // La hora que dice la voz, exacta y arriba: un reloj generado casi nunca marca la correcta.
+    `Style: Hora,Arial,${isHorizontal ? 150 : 170},&H003C3CFF,&H003C3CFF,&H00000000,&H90000000,-1,0,0,0,100,100,6,0,1,5,4,8,60,60,${Math.round(params.height * 0.1)},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -650,9 +659,10 @@ export function buildViralAssSubtitles(params: {
   const fitWidth = social ? params.width - (marginSide * 2 - 140) : params.width;
   // Grupos de palabras: tamaño fijo; con social_pro ≤ 3 palabras Y pocas letras por línea para que la letra grande no se encoja.
   const chunkRanges: Array<[number, number]> = [];
+  // En cualquier formato, una línea nunca une el final de una frase con el principio de la siguiente.
+  const ends = sentenceEnds(words.map((x) => x.w), params.scenes.map((sc) => cleanAssText(sc.narration || sc.caption || '')));
   if (social) {
     const maxChars = isHorizontal ? 24 : 14;
-    const ends = sentenceEnds(words.map((x) => x.w), params.scenes.map((sc) => cleanAssText(sc.narration || sc.caption || '')));
     let from = 0;
     while (from < words.length) {
       let to = from + 1;
@@ -665,7 +675,18 @@ export function buildViralAssSubtitles(params: {
       from = to;
     }
   } else {
-    for (let i = 0; i < words.length; i += styleCfg.chunkSize) chunkRanges.push([i, i + styleCfg.chunkSize]);
+    // Cine y minimalista: menos palabras por línea en lugar de encoger la letra hasta que no se lee en el móvil.
+    const fits = style === 'cinema' || style === 'minimalist' ? Math.floor((fitWidth - 140) / ((styleCfg.bold !== 0 ? 0.66 : 0.58) * styleCfg.fontSize * 1.08)) : Number.POSITIVE_INFINITY;
+    for (let from = 0; from < words.length; ) {
+      let to = from + 1;
+      let chars = words[from].w.length;
+      while (to < words.length && !ends.has(to - 1) && to - from < styleCfg.chunkSize && chars + 1 + words[to].w.length <= fits) {
+        chars += 1 + words[to].w.length;
+        to += 1;
+      }
+      chunkRanges.push([from, to]);
+      from = to;
+    }
   }
 
   // La palabra clave de cada escena sale en verde y más grande cuando se dice.
@@ -715,6 +736,8 @@ export function buildViralAssSubtitles(params: {
       }
     }
   }
+
+  for (const t of spokenTimes(words)) events.push(`Dialogue: 2,${formatAssTimestamp(t.start)},${formatAssTimestamp(t.end)},Hora,,0,0,0,,{\\fad(90,220)}${t.label}`);
 
   const cleanCta = cleanAssText(params.ctaText || '');
   const isGenericCta = /^(guarda|guárdalo|comparte|sígueme)\s+este\s+v[ií]deo$/i.test(cleanCta);
@@ -1095,6 +1118,8 @@ export function buildLocalFfmpegArgs(params: {
   audioMix?: { loudnessTarget?: number; musicDuckDb?: number };
   /** 'social_pro': encuadre vertical a pantalla completa (cover / cover_pan), difuminado solo como último recurso. Ausente = como siempre. */
   finishPreset?: FinishPreset;
+  /** Llenar el cuadro con el clip (cover) sin el resto del acabado para redes. */
+  fillFrame?: boolean;
   outputPath: string;
 }): string[] {
   const width = params.aspectRatio === '16:9' ? 1920 : 1080;
@@ -1144,7 +1169,9 @@ export function buildLocalFfmpegArgs(params: {
       }
     }
 
-    const framing = chooseFraming(item.srcWidth, item.srcHeight, width, height, item.kind, isGif, params.finishPreset);
+    // En vertical se llena siempre la pantalla (con recorrido de cámara en los clips horizontales): las bandas borrosas restan.
+    const fill = params.finishPreset === 'social_pro' || params.fillFrame === true || height > width;
+    const framing = chooseFraming(item.srcWidth, item.srcHeight, width, height, item.kind, isGif, fill ? 'social_pro' : undefined);
     const motionFilter = (stretch ? `setpts=${stretch.toFixed(4)}*PTS,` : '') + buildMotionFilter(
       item.kind,
       isGif,
@@ -1155,8 +1182,8 @@ export function buildLocalFfmpegArgs(params: {
       width,
       height,
       fps,
-      params.finishPreset === 'social_pro'
-        ? { subtleZoom: true, ...(framing !== 'blur' && coverUpscale(item.srcWidth, item.srcHeight, width, height) > 1.8 ? { sharpen: true } : {}), ...(framing === 'cover_pan' ? { panDir: (idx % 2 === 0 ? 1 : -1) as 1 | -1 } : {}), ...(item.punch ? { punch: true } : {}) }
+      fill
+        ? { ...(social ? { subtleZoom: true } : {}), ...(framing !== 'blur' && coverUpscale(item.srcWidth, item.srcHeight, width, height) > 1.8 ? { sharpen: true } : {}), ...(framing === 'cover_pan' ? { panDir: (idx % 2 === 0 ? 1 : -1) as 1 | -1 } : {}), ...(item.punch ? { punch: true } : {}) }
         : undefined
     ).replace(/^,+/, '');
 
@@ -1278,7 +1305,8 @@ export function buildLocalFfmpegArgs(params: {
     if (hasVoice) {
       // La música se normaliza ANTES (antes quedaba ~26 dB bajo la voz: inaudible). Cama a ≈ −26 LUFS
       // (voz a −16), ajustable con musicVolume (0,16 = valor por defecto), y se baja más mientras habla la voz.
-      const bedLufs = Math.max(-40, Math.min(-18, -26 + 20 * Math.log10(Math.max(0.04, Math.min(0.5, params.musicVolume)) / 0.16) + duckDb));
+      // En vertical la música sube 2 dB: se nota en las pausas y la compresión lateral la sigue bajando bajo la voz.
+      const bedLufs = Math.max(-40, Math.min(-18, (height > width ? -24 : -26) + 20 * Math.log10(Math.max(0.04, Math.min(0.5, params.musicVolume)) / 0.16) + duckDb));
       filters.push(
         `${guarded(mIdx, 'm')},loudnorm=I=${bedLufs.toFixed(1)}:TP=-3:LRA=7,${audioFmt}[ma_raw];[ma_raw][va_sc]sidechaincompress=threshold=0.025:ratio=4:attack=35:release=300,${audioFmt}[ma]`
       );
@@ -1307,7 +1335,8 @@ export function buildLocalFfmpegArgs(params: {
   // social_pro: fundido de entrada de 0,3 s y de salida de 0,6 s sobre la mezcla final.
   // social_pro: el programa tiene sonoridad fija de plataforma (−14 LUFS, TP −1) sea cual sea audioMix (que solo da forma a la voz).
   // Va tras atrim: la voz lleva apad (infinita) y loudnorm no puede medir una señal sin fin.
-  const programNorm = social ? `,loudnorm=I=-14:TP=-1:LRA=11,${audioFmt},alimiter=limit=0.89` : '';
+  // Todo vídeo vertical es para redes: sonoridad de plataforma aunque no lleve el acabado.
+  const programNorm = social || height > width ? `,loudnorm=I=-14:TP=-1:LRA=11,${audioFmt},alimiter=limit=0.89` : '';
   const audioFades = social ? `,afade=t=in:st=0:d=0.3,afade=t=out:st=${Math.max(0, clampedTotalDur - 0.6).toFixed(2)}:d=0.6` : '';
   let audioMap: string | null = null;
   if (audioLabels.length === 1) {
@@ -1332,8 +1361,15 @@ export function buildLocalFfmpegArgs(params: {
     'libx264',
     '-preset',
     preset,
+    // Más bitrate en las zonas oscuras (aq-mode 3) y CRF 18: Instagram y TikTok vuelven a comprimir, y lo que llega flojo sale con bandas.
     '-crf',
-    '20',
+    '18',
+    '-maxrate',
+    '10M',
+    '-bufsize',
+    '20M',
+    '-x264-params',
+    'aq-mode=3',
     '-pix_fmt',
     'yuv420p',
     '-movflags',
@@ -1391,6 +1427,8 @@ export async function runLocalFfmpegRender(params: {
   fileName: string;
   sizeBytes: number;
   sfxMixedCount: number;
+  /** La pista elegida no se pudo abrir y suena la sintética: antes el vídeo salía mudo sin avisar. */
+  musicFallback?: boolean;
   probedAudioMs?: number;
 }> {
   ensureTempDirs();
@@ -1501,6 +1539,7 @@ export async function runLocalFfmpegRender(params: {
         }
       }
     }
+    let musicFallback = false;
     if (params.project.musicAudioUrl) {
       if (params.project.musicAudioUrl.startsWith('music://')) {
         const musicWav = resolveSafeFile(workDir, 'music_ambient.wav');
@@ -1509,6 +1548,12 @@ export async function runLocalFfmpegRender(params: {
       } else {
         const p = await params.resolveMediaToFile(params.project.musicAudioUrl, workDir, 'music').catch(() => undefined);
         if (p) audioMusicPath = assertPathWithinAllowedRoots(p, allowedRoots);
+        else {
+          const musicWav = resolveSafeFile(workDir, 'music_ambient.wav');
+          synthesizeAmbientMusicWav('music://dark-pulse', musicWav);
+          audioMusicPath = musicWav;
+          musicFallback = true;
+        }
       }
     }
 
@@ -1546,6 +1591,7 @@ export async function runLocalFfmpegRender(params: {
       progressBar: params.project.progressBar === true,
       audioMix: params.project.audioMix,
       ...(params.project.finishPreset === 'social_pro' ? { finishPreset: 'social_pro' as const } : {}),
+      ...(params.project.fillFrame === true ? { fillFrame: true } : {}),
       characterOverlays: (params.project.characterOverlays || []).filter((o) => {
         try {
           return Boolean(o && o.assetPath) && fs.existsSync(o.assetPath);
@@ -1565,14 +1611,14 @@ export async function runLocalFfmpegRender(params: {
       onProgress: (r) => params.onProgress(60 + Math.round(r * 33)),
     })));
 
-    if (params.project.finishPreset === 'social_pro') {
+    if (params.project.finishPreset === 'social_pro' || params.project.aspectRatio === '9:16') {
       // Nunca tumba el render: si falla, queda el MP4 ya exportado.
       await correctProgramLoudness(params.ffmpegBin, outputFile, workDir).catch(() => undefined);
     }
 
     params.onProgress(95);
     const stat = fs.statSync(outputFile);
-    return { outputFile, fileName, sizeBytes: stat.size, sfxMixedCount: sfxEvents.length, probedAudioMs };
+    return { outputFile, fileName, sizeBytes: stat.size, sfxMixedCount: sfxEvents.length, probedAudioMs, ...(musicFallback ? { musicFallback } : {}) };
   } finally {
     try {
       fs.rmSync(workDir, { recursive: true, force: true });

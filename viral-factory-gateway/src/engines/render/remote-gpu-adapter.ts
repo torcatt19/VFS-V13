@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { LOCAL_UPLOAD_DIR, resolveSafeFile } from './ffmpeg-local.js';
+import { readAddress } from './remote-gpu-address.js';
 import type {
   VideoGenerationInput,
   VideoGenerationProviderAdapter,
@@ -54,11 +55,22 @@ export function validateRemoteGpuUrl(raw: string): URL {
 
 export class RemoteGpuVideoAdapter implements VideoGenerationProviderAdapter {
   readonly providerId = 'remote_gpu';
-  private readonly base: URL;
+  private readonly envBase: URL;
   private readonly done = new Map<string, VideoJobPollResult>();
 
-  constructor(baseUrl: string, private readonly token?: string) {
-    this.base = validateRemoteGpuUrl(baseUrl);
+  constructor(baseUrl: string, private readonly envToken?: string, private readonly address = () => readAddress()) {
+    this.envBase = validateRemoteGpuUrl(baseUrl);
+  }
+
+  /** El código de conexión pegado en VFS (reciente) manda sobre REMOTE_GPU_URL: los túneles cambian en cada sesión. */
+  private get base(): URL {
+    const a = this.address();
+    try { return a ? validateRemoteGpuUrl(a.url) : this.envBase; } catch { return this.envBase; }
+  }
+
+  private get token(): string | undefined {
+    const a = this.address();
+    return a ? a.token : this.envToken;
   }
 
   listModels(): VideoModelSpec[] {

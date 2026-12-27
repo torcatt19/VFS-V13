@@ -1,3 +1,4 @@
+import { clearRemixSession, saveRemixSession, useRemixSession } from '../../studio/remixSession';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Clapperboard } from 'lucide-react';
 import { estimateClientActionCost, formatUsd } from '../../studio/costEstimator.ts';
@@ -47,6 +48,7 @@ export function VideoAiTab({
   onCancelJob,
   onApplyJobOutputToScene,
 }: VideoAiTabProps) {
+  const remixSession = useRemixSession();
   const [providerFilter, setProviderFilter] = useState<VideoGenerationProvider>('auto');
   // VFS_CLEAN_SCENE_TYPE_AND_TOOLS
   const [videoType, setVideoType] = useState<'viral' | 'educativo' | 'historia' | 'resumen'>('viral');
@@ -220,6 +222,16 @@ export function VideoAiTab({
 
   return (
     <div className="space-y-3">
+      {remixSession.sourceRemixAssetId && (
+        <div data-vf-remix-chip="ai" className="flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg border border-vf-ok/30 bg-vf-ok/10 text-vf-ok px-2.5 py-1.5">
+          <span>Vídeo base Remix: {remixSession.sourceRemixAssetId}</span>
+          <label className="inline-flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" checked={remixSession.useRemixClips} onChange={(e) => saveRemixSession({ useRemixClips: e.target.checked })} />
+            <span>Reutilizar clips</span>
+          </label>
+          <button type="button" className="underline cursor-pointer" onClick={() => clearRemixSession()}>Quitar</button>
+        </div>
+      )}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label htmlFor="vf-video-provider" className="text-vf-xs font-semibold text-vf-text">

@@ -47,7 +47,8 @@ export default defineConfig(() => {
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Las carpetas de vídeos, herramientas y repositorios no son la web: vigilarlas gastaba CPU y podía recargar la página durante un render.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {ignored: ['**/viral-factory-gateway/**', '**/tools/**', '**/vendor/**', '**/vfs_stickman_repo/**', '**/vfs_rigs/**', '**/data/**', '**/backups/**', '**/patch_approved_2026-12-16/**', '**/*bak*']},
     },
   };
 });

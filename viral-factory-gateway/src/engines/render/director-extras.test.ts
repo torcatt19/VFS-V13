@@ -99,7 +99,7 @@ test('director: voz, estilo de subtítulos y «otra toma» (solo si no cambió e
   assert.match(m.agents[2].text, /voz masculina/);
   assert.equal(buildBrief({ text: TEXT, purpose: 'viral', voice: 'femenina' }, ALL, 1).body.voiceId, VOICE_IDS.femenina);
   const mismatch = buildBrief({ text: TEXT, purpose: 'viral', variants: [1, 1] }, ALL, 1);
-  assert.ok(mismatch.body.sceneMedia.every((x) => x?.variant === undefined), 'número de escenas distinto → se ignoran');
+  assert.deepEqual(mismatch.body.sceneMedia.map((x) => x?.variant), base.body.sceneMedia.map((x) => x?.variant), 'número de escenas distinto → se ignoran');
   const last = buildBrief({ text: TEXT, purpose: 'viral', voice: 'masculina' }, ALL, 3);
   assert.equal(last.body.voiceId, undefined, 'en la versión mínima no hay voz');
   assert.deepEqual(normalizeSceneMedia([{ kind: 'stock', variant: 3 }, { kind: 'auto', variant: 99 }, { kind: 'stock', variant: -1 }], 3).specs.map((s) => s.variant), [3, 5, undefined]);

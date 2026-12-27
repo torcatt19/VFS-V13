@@ -31,8 +31,8 @@ test('Director: palitos en explicaciones, estilo elegido y respaldo antes de la 
   assert.equal(none[0].prefer, 'stickman'); // sin fuentes externas: palitos antes que tarjeta
   const off = planSceneMix([{ text: 'Primero, apunta cada gasto.' }], { aiVideo: false, aiImage: false, stock: true, stickman: false }, { visualStyle: 'stickman' });
   assert.equal(off[0].prefer, 'stock');
-  assert.deepEqual(sceneLadder(caps, 'stickman'), ['stickman', 'ai_image', 'stock', 'text']);
-  assert.deepEqual(sceneLadder(caps, 'stock'), ['stock', 'ai_video', 'ai_image', 'text']);
+  assert.deepEqual(sceneLadder(caps, 'stickman'), ['stickman', 'ai_video', 'ai_image', 'stock', 'text']);
+  assert.deepEqual(sceneLadder(caps, 'stock'), ['stock', 'ai_video', 'ai_image', 'stickman', 'text']);
 });
 
 // Aceptación de punta a punta (Studio → Gateway → Stickman → recurso → escena → exportación). Necesita el repositorio

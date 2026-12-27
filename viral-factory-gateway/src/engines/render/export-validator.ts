@@ -64,6 +64,8 @@ export interface ExportProjectPayload {
   audioMix?: { loudnessTarget?: number; musicDuckDb?: number };
   /** 'social_pro' = encuadre vertical nativo (cover) en el render local. Ausente = como siempre. */
   finishPreset?: 'social_pro';
+  /** Vertical sin el acabado para redes: los clips horizontales llenan la pantalla en lugar de quedar pequeños entre franjas borrosas. */
+  fillFrame?: boolean;
   scenes: ExportSceneInput[];
 }
 

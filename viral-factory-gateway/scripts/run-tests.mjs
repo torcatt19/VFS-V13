@@ -13,7 +13,9 @@ const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const child = spawn(process.execPath, ['--import', tsx, '--test', ...process.argv.slice(2)], {
   stdio: 'inherit',
   // El archivo de vídeos terminados también va aparte: si no, las pruebas dejan copias entre los vídeos del usuario.
-  env: { ...process.env, TEMP: tmp, TMP: tmp, TMPDIR: tmp, VF_VIDEO_ARCHIVE_DIR: path.join(tmp, 'videos') },
+  env: { ...process.env,
+    // Las pruebas no dependen de los interruptores del .env del usuario (Hive encendido, su lista de IA…).
+    VF_HIVE_MIND: '0', VF_AGENT_CONSENSUS: '0', VF_AI_PRIORITY: '', VF_STRICT_QC_GATE: '0', VF_PREFLIGHT_AI_RESCUE: '1', VF_AGENT_PROVIDERS: '', TEMP: tmp, TMP: tmp, TMPDIR: tmp, VF_VIDEO_ARCHIVE_DIR: path.join(tmp, 'videos'), VF_ASSET_INDEX_DIR: path.join(tmp, 'indices') },
 });
 const clean = () => {
   try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }

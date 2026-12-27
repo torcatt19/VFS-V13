@@ -25,6 +25,8 @@ export interface DirectorScenePlan {
   motion: DirectorMotion;
   transition: DirectorTransition;
   characterBeat: CharacterBeat;
+  /** Otra época o mundo imaginado: no hay archivo real que lo cuente. */
+  unreal?: boolean;
   why: string;
   /** Dibujo elegido a propósito por el Director (solo con route "text"). */
   drawing?: Drawing;
@@ -36,6 +38,9 @@ export interface DirectorScenePlan {
   cast?: CastMember[];
   /** Continúa sin salto la toma IA anterior (mismo lugar y misma acción). */
   continues?: boolean;
+  /** Clip real de Video Remix elegido opcionalmente por el Director (solo URLs autorizadas). */
+  remixClipId?: string;
+  remixClipUrl?: string;
 }
 export interface DirectorPlanV2 {
   scenes: DirectorScenePlan[];
@@ -46,6 +51,8 @@ export interface DirectorPlanV2 {
   meta?: AgentCallMeta;
 }
 export interface DirectorInput {
+  visualBrief?: string;
+  audioMode?: 'voice_and_sfx' | 'sfx_only' | 'muted';
   sceneTexts: string[];
   purpose: PurposeId;
   platform: string;
@@ -56,6 +63,9 @@ export interface DirectorInput {
   direction?: string;
   character: boolean;
   trace?: AgentTrace;
+  /** Contexto opcional de clips reales de Video Remix disponibles para que el Director decida si usarlos o no. */
+  remixBlock?: string;
+  remixClips?: Array<{ id: string; url: string; label: string; durationSec: number }>;
 }
 
 const ROUTES: DirectorRoute[] = ['ai', 'ai_image', 'stock', 'blender', 'text', 'auto'];
@@ -139,13 +149,15 @@ function normalizeStockQueries(single: unknown, many: unknown): string[] {
   return out;
 }
 
-function normalizeScene(raw: unknown, i: number, ok: Record<DirectorRoute, boolean>): DirectorScenePlan {
+function normalizeScene(raw: unknown, i: number, ok: Record<DirectorRoute, boolean>, remixById: Map<string, string>): DirectorScenePlan {
   const o = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
   const requested = pick(o.route, ROUTES) ?? 'auto';
   const blenderScene = requested === 'blender' ? normalizeBlenderScene(o.blenderScene) : undefined;
   const safeRequested: DirectorRoute = requested === 'blender' && !blenderScene ? 'auto' : requested;
   const route = resolveRoute(safeRequested, ok);
 
+  const rawRemixId = typeof o.remixClipId === 'string' ? o.remixClipId.trim() : '';
+  const remixClipUrl = rawRemixId && remixById.has(rawRemixId) ? remixById.get(rawRemixId) : undefined;
   const stockQueries = normalizeStockQueries(o.stockQuery, o.stockQueries);
   return {
     route,
@@ -158,6 +170,7 @@ function normalizeScene(raw: unknown, i: number, ok: Record<DirectorRoute, boole
     why: str(o.why, 200),
     ...(drawingFor(o) ? { drawing: drawingFor(o) } : {}),
     ...(route === 'blender' && blenderScene ? { blenderScene } : {}),
+    ...(remixClipUrl ? { remixClipId: rawRemixId, remixClipUrl } : {}),
   };
 }
 
@@ -171,6 +184,7 @@ function limitDrawnRoutes(scenes: DirectorScenePlan[], ok: Record<DirectorRoute,
   let blender = 0;
   let drawn = 0;
   scenes.forEach((s, i) => {
+    if (s.remixClipUrl) return;
     if (s.route !== 'blender' && s.route !== 'text') return;
     // El arranque (escena 1) va con imagen real o de IA: un dibujo no retiene a nadie en los primeros segundos.
     if (i === 0) { s.route = 'auto'; delete s.blenderScene; delete s.drawing; return; }
@@ -206,7 +220,7 @@ function applyRecurringCast(scenes: DirectorScenePlan[], raw: Record<string, unk
   const recurring = new Set([...looks.keys()].filter((id) => casts.filter((c) => c.includes(id)).length >= 2));
   scenes.forEach((s, i) => {
     const here = casts[i].filter((id) => recurring.has(id)).slice(0, MAX_CAST_REFS).map((id): CastMember => ({ id, look: looks.get(id) as string }));
-    if (!here.length) return;
+    if (!here.length || s.remixClipUrl) return;
     s.cast = here;
     s.visualPrompt = `${castPrefix(here)}${s.visualPrompt}`.trim().slice(0, 1150);
     if (ok.ai) { s.route = 'ai'; delete s.blenderScene; delete s.drawing; }
@@ -222,11 +236,12 @@ function leadWithAiVideo(scenes: DirectorScenePlan[], raw: Record<string, unknow
   let left = maxAiScenes() - scenes.filter((s) => s.route === 'ai').length;
   // Otra época o mundo imaginado: un vídeo de archivo de hoy contradice la historia.
   scenes.forEach((s, i) => {
+    if (s.remixClipUrl) return;
     const setting = ((raw.scenes as unknown[])[i] as { setting?: unknown } | undefined)?.setting;
     if (left > 0 && s.route !== 'ai' && s.route !== 'text' && s.visualPrompt && ['past', 'future', 'imagined'].includes(String(setting))) { s.route = 'ai'; delete s.blenderScene; left--; }
   });
-  for (const s of scenes) if (left > 0 && (s.route === 'auto' || s.route === 'ai_image') && s.visualPrompt) { s.route = 'ai'; left--; }
-  if (left > 0 && scenes[0]?.visualPrompt && !scenes.some((s) => s.route === 'ai')) scenes[0].route = 'ai';
+  for (const s of scenes) if (!s.remixClipUrl && left > 0 && (s.route === 'auto' || s.route === 'ai_image') && s.visualPrompt) { s.route = 'ai'; left--; }
+  if (left > 0 && scenes[0]?.visualPrompt && !scenes[0].remixClipUrl && !scenes.some((s) => s.route === 'ai')) scenes[0].route = 'ai';
 }
 
 const STORY_SETTINGS = ['past', 'future', 'imagined'];
@@ -268,11 +283,13 @@ function markContinuations(scenes: DirectorScenePlan[], raw: Record<string, unkn
   scenes.forEach((s, i) => {
     const asked = ((raw.scenes as unknown[])[i] as { continues?: unknown } | undefined)?.continues === true;
     if (asked && i > 0 && s.route === 'ai' && scenes[i - 1].route === 'ai' && !scenes[i - 1].continues) s.continues = true;
+    if (s.route === 'ai' && STORY_SETTINGS.includes(String(((raw.scenes as unknown[])[i] as { setting?: unknown } | undefined)?.setting))) s.unreal = true;
   });
 }
 
-function buildValidator(count: number, caps: LadderCapabilities, attempt: number, character: boolean) {
+function buildValidator(count: number, caps: LadderCapabilities, attempt: number, character: boolean, remixClips?: DirectorInput['remixClips']) {
   const ok = allowedRoutes(caps, attempt);
+  const remixById = new Map((remixClips || []).map((c) => [c.id, c.url]));
   return (raw: unknown): Omit<DirectorPlanV2, 'source' | 'meta'> | null => {
     if (!raw || typeof raw !== 'object') return null;
     const o = raw as Record<string, unknown>;
@@ -280,7 +297,7 @@ function buildValidator(count: number, caps: LadderCapabilities, attempt: number
     const scenes: DirectorScenePlan[] = [];
     for (let i = 0; i < count; i++) {
       scenes.push(i < o.scenes.length
-        ? normalizeScene(o.scenes[i], i, ok)
+        ? normalizeScene(o.scenes[i], i, ok, remixById)
         : { route: 'auto', visualPrompt: '', stockQuery: '', stockQueries: [], motion: 'zoom_in', transition: defaultTransition(i), characterBeat: 'none', why: '' });
     }
     limitDrawnRoutes(scenes, ok);
@@ -346,11 +363,12 @@ export async function runDirectorAgent(llm: AgentLlm, input: DirectorInput): Pro
     `Personaje en pantalla: ${input.character ? 'sí' : 'no'}.`,
     input.direction ? `Estilo visual pedido por la persona (respétalo en las descripciones, sin copiarlo como texto): ${input.direction}` : '',
     input.radarBlock ? `Referencias del Radar (no copiar texto):\n${input.radarBlock}` : '',
+    input.remixClips?.length && input.remixBlock ? input.remixBlock : '',
     'ANTES de las escenas rellena "characters" con cada persona, animal, criatura o máquina que protagonice la historia (si los hay) y después "cast" en TODAS las escenas donde se les vea.',
     `Escenas (${count}):`,
     ...input.sceneTexts.map((t, i) => `${i + 1}. ${t}`),
   ].filter(Boolean).join('\n');
-  const res = await llm.json({ system: SYSTEM, user, validate: buildValidator(count, input.caps, input.attempt, input.character), timeoutMs: 30000, trace: input.trace });
+  const res = await llm.json({ system: SYSTEM, user, validate: buildValidator(count, input.caps, input.attempt, input.character, input.remixClips), timeoutMs: 30000, trace: input.trace });
   if (!res) return null;
   return { ...res.data, source: 'ai', meta: res.meta };
 }
@@ -362,12 +380,16 @@ export function directorPlanToBody(plan: DirectorPlanV2, current: { sceneMedia: 
   const sceneMedia = plan.scenes.map((s, i): SceneMediaSpec => {
     const cur = current.sceneMedia[i];
     if (cur && KEEP_KINDS.has(cur.kind)) return cur;
+    if (s.remixClipUrl && /^\/v1\/media\/uploads\/[A-Za-z0-9._-]+$/.test(s.remixClipUrl)) {
+      return { kind: 'video', url: s.remixClipUrl };
+    }
     const spec: SceneMediaSpec = { kind: s.route };
     if (s.route === 'blender' && s.blenderScene) spec.blenderScene = s.blenderScene;
     // Con "stock" también: es lo que usa el motor principal si ningún archivo encaja.
     if (s.route !== 'text' && s.visualPrompt) spec.prompt = s.visualPrompt;
     if ((s.route === 'ai' || s.route === 'ai_image' || s.route === 'auto') && s.cast?.length) spec.cast = s.cast;
     if (s.route === 'ai' && s.continues) spec.continues = true;
+    if (s.route === 'ai' && s.unreal) spec.unreal = true;
     // También en las rutas IA: si el motor falla, la escena sigue por vídeo de archivo y necesita la búsqueda en inglés.
     if ((s.route === 'stock' || s.route === 'auto' || s.route === 'ai' || s.route === 'ai_image') && s.stockQuery) { spec.query = s.stockQuery; if (s.stockQueries?.length) spec.queries = s.stockQueries; }
     // Escena dibujada elegida a propósito: la etiqueta viaja en el prompt junto a la frase (respaldo de la tarjeta).

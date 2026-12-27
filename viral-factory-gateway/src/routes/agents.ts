@@ -18,7 +18,9 @@ import { createMediaProbe, extractAudioBase64 } from '../engines/agents/media-pr
 import { assessClip as realAssessClip, type ClipQcReport } from '../engines/render/clip-qc.js';
 import { LOCAL_UPLOAD_DIR, resolveSafeFile } from '../engines/render/ffmpeg-local.js';
 import { collectSystemCheck, explainSystemCheck, gatewayRootDir, type SystemCheckItem } from '../engines/agents/system-inspector.js';
-import { getRadarV9PromptBlock } from './radar.js';
+import { buildRemixContextForAgents } from '../engines/media/source-remix.js';
+import { getRadarV9Hashtags, getRadarV9PromptBlock } from './radar.js';
+import { writePost } from '../engines/agents/publish-meta.js';
 import { polishScriptCached } from '../engines/render/script-polish-cache.js';
 import type { RouteDeps } from './types.js';
 
@@ -96,7 +98,10 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
       say({ licenseId, agent: 'director', stage: 'director', state: 'working', text: 'Sugiriendo escenas en el Modo IA' });
       try {
         const radarBlock = b.useRadarFormulas === true ? getRadarV9PromptBlock(licenseId) : '';
-        plan = await runDirectorAgent(llm, { sceneTexts, purpose, platform, caps, attempt: 1, radarBlock, character, trace: { agent: 'director', licenseId } });
+        const srcRemix = typeof b.sourceRemixAssetId === 'string' && /^[A-Za-z0-9._-]{3,120}$/.test(b.sourceRemixAssetId.trim()) ? b.sourceRemixAssetId.trim() : undefined;
+        const useRemix = typeof b.useRemixClips === 'boolean' ? b.useRemixClips : undefined;
+        const remixCtx = buildRemixContextForAgents({ licenseId, sourceRemixAssetId: srcRemix, useRemixClips: useRemix });
+        plan = await runDirectorAgent(llm, { sceneTexts, purpose, platform, caps, attempt: 1, radarBlock, character, ...(str(b.direction, 500) ? { direction: str(b.direction, 500) } : {}), trace: { agent: 'director', licenseId }, remixBlock: remixCtx?.promptBlock, remixClips: remixCtx?.clips });
       } catch { plan = null; }
       if (plan && plan.scenes.length !== n) plan = null;
       if (plan) {
@@ -139,6 +144,26 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     return { ok: true, narration: res.narration, source: res.source, changed: res.changed, removed: res.removed };
   });
 
+  /** POST /v1/agents/publish/:jobId: texto para publicar el vídeo (gancho, pregunta, aviso de ficción, hashtags). 0 créditos; se guarda en result.publish. */
+  app.post('/v1/agents/publish/:jobId', async (req, reply) => {
+    const rec = requireLicense(req, reply);
+    if (!rec) return;
+    const { jobId } = req.params as { jobId: string };
+    const job = deps.ctx.jobStore.get(jobId);
+    if (!job || job.engine !== 'render' || job.licenseId !== rec.licenseId) return reply.code(404).send({ ok: false, error: 'Vídeo no encontrado.' });
+    if (job.status !== 'completed') return reply.code(409).send({ ok: false, error: 'El vídeo aún no está terminado.' });
+    const result = (job.result && typeof job.result === 'object' ? job.result : {}) as Record<string, unknown>;
+    if (result.publish && typeof result.publish === 'object' && String((req.query as { force?: string } | undefined)?.force ?? '') !== '1') return { ok: true, publish: result.publish, cached: true };
+    const scenes = (result.timeline as { scenes?: Array<{ narration?: string }> } | undefined)?.scenes ?? [];
+    const script = scenes.map((s) => String(s.narration ?? '').trim()).filter(Boolean).join(' ');
+    if (!script) return reply.code(409).send({ ok: false, error: 'Este vídeo no tiene guion para escribir su publicación.' });
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { purpose?: unknown };
+    const publish = await writePost(getAgentLlm(deps), { script, radarHashtags: getRadarV9Hashtags(rec.licenseId), purpose: typeof body.purpose === 'string' ? body.purpose : undefined, trace: { agent: 'producer', licenseId: rec.licenseId, jobId } });
+    const fresh = deps.ctx.jobStore.get(jobId);
+    deps.ctx.jobStore.update(jobId, { result: { ...((fresh?.result as Record<string, unknown>) ?? result), publish } });
+    return { ok: true, publish };
+  });
+
   /** POST /v1/agents/inspect/:jobId: el Inspector revisa el vídeo ya producido. 0 créditos; guarda result.inspection y la devuelve guardada salvo ?force=1. */
   app.post('/v1/agents/inspect/:jobId', async (req, reply) => {
     const rec = requireLicense(req, reply);
@@ -153,7 +178,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
     // Ya inspeccionado: se devuelve lo guardado (0 llamadas de visión) salvo ?force=1.
     const force = String((req.query as { force?: string } | undefined)?.force ?? '') === '1';
     if (!force && result.inspection && typeof result.inspection === 'object') return { ok: true, inspection: result.inspection, cached: true };
-    const tlScenes = (result.timeline as { scenes?: Array<{ durationSec?: number; narration?: string; url?: string; mediaKind?: string }> } | undefined)?.scenes;
+    const tlScenes = (result.timeline as { scenes?: Array<{ durationSec?: number; narration?: string; show?: string; url?: string; mediaKind?: string }> } | undefined)?.scenes;
     if (!Array.isArray(tlScenes) || !tlScenes.length) return reply.code(409).send({ ok: false, error: 'Esta producción no tiene línea de tiempo para inspeccionar.' });
     const videoPath = deps.ctx.renderEngine.getLocalRenderedFile(job);
     if (!videoPath) return reply.code(409).send({ ok: false, error: 'El archivo del vídeo ya no está en disco.' });
@@ -214,7 +239,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: RouteDeps, inspe
       });
       report = await inspectVideo(getAgentLlm(deps), {
         videoPath,
-        scenes: tlScenes.map((s) => ({ text: String(s.narration ?? ''), durationSec: Number(s.durationSec) || 0 })),
+        scenes: tlScenes.map((s) => ({ text: String(s.narration ?? ''), durationSec: Number(s.durationSec) || 0, ...(s.show ? { prompt: s.show } : {}) })),
         character: !!result.character,
         clipFlags, notes, transcribe,
         // El Studio espera 90 s en total: lo gastado midiendo clips también cuenta.

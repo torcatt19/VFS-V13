@@ -222,7 +222,7 @@ export class ToolRunner {
     try {
       const inDir = path.join(dir, 'in'), outDir = path.join(dir, 'out');
       fs.mkdirSync(inDir); fs.mkdirSync(outDir);
-      const probe = await runProcess(this.ctx.ffmpegBin, ['-v', 'error', '-i', String(inputs.video), '-vsync', '0', path.join(inDir, '%06d.png')], { cwd: dir, timeoutMs: 120_000 });
+      const probe = await runProcess(this.ctx.ffmpegBin, ['-v', 'error', '-i', String(inputs.video), '-fps_mode', 'passthrough', path.join(inDir, '%06d.png')], { cwd: dir, timeoutMs: 120_000 });
       if (probe.code !== 0) throw new Error(`no pude leer el clip: ${probe.stderr.slice(-160)}`);
       const frames = fs.readdirSync(inDir).length;
       if (frames < 2) throw new Error('el clip no tiene fotogramas suficientes');

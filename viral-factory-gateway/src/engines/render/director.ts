@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Director de producción: la vía fácil. El usuario solo da su texto, para qué es y dónde lo publicará; el director
  * (cuatro "agentes" que son reglas deterministas, no modelos de IA) decide el formato, el estilo, la ruta de cada escena
  * y el plan de reintentos. Lógica pura (sin red ni archivos) para poder probarla.
@@ -10,6 +10,7 @@
 import { stockQueryFor } from './generative-pack.js';
 import { composeImagePrompt, fallbackStoryboard, type Storyboard } from './storyboard.js';
 import { MAX_AI_IMAGE_SCENES, MAX_AI_SCENES, MAX_STOCK_SCENES, type LadderCapabilities, type SceneMediaSpec, type ScenePreference } from './scene-media.js';
+import type { BriefScene } from './video-brief.js';
 import { planLocalProduction, type LocalMood, type LocalProductionPlan } from './local-production.js';
 
 export type PurposeId = 'viral' | 'venta' | 'educar' | 'historia';
@@ -65,6 +66,12 @@ export interface DirectorInput {
   /** Ajustes por escena hechos por la persona: null = «el Director decide»; un valor sustituye el sceneMedia de esa escena.
    *  Si la longitud no coincide con el número de escenas se ignora entero. */
   sceneOverrides?: Array<SceneMediaSpec | null>;
+  /** Vídeo descrito con instrucciones: qué se dice y qué se ve en cada escena. Fija `text` y `sceneOverrides`. */
+  briefScenes?: BriefScene[];
+  /** Vídeo fuente de Video Remix cuyos clips/escenas/transcripción el equipo puede decidir reutilizar (o no). */
+  sourceRemixAssetId?: string;
+  /** Si es false, los agentes ignoran los clips guardados de Video Remix. */
+  useRemixClips?: boolean;
   /** Preferencias compartidas (Modo IA / fácil). Un `false` explícito solo puede APAGAR música o voz; los reintentos mantienen sus propios apagados. */
   visualMood?: LocalMood | 'auto';
   withMusic?: boolean;
@@ -83,7 +90,7 @@ export interface StudioChoices {
   direction?: string;
 }
 
-const STUDIO_VOICES = ['auto', 'edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'] as const;
+const STUDIO_VOICES = ['elevenlabs', 'auto', 'edge_tts', 'local_windows', 'gemini', 'openai'] as const;
 const STUDIO_CORNERS = ['top_left', 'top_right', 'bottom_left', 'bottom_right'] as const;
 
 /** Solo valores válidos; lo raro no viaja. */
@@ -357,4 +364,5 @@ export function buildBrief(input: DirectorInput, rawCaps: LadderCapabilities, at
     storyboard: sb,
   };
 }
+
 

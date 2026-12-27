@@ -1,0 +1,77 @@
+{
+  "id": "mateo_vfs_02",
+  "name": "Mateo (Análisis & Campo)",
+  "mode": "generative",
+  "animateInScenes": true,
+  "defaultAudioMode": "voice_and_sfx",
+  "referenceImageUrl": "/v1/media/uploads/mateo_anchor.png",
+  "identityPrompt": "same Latin man in his 30s, natural handheld camera, full depth of field, realistic skin texture, no studio lighting, no watermark",
+  "negativePrompt": "cartoon, anime, stickman, neon, text overlay, logo",
+  "niches": [
+    "logistics_ops",
+    "tech_explainer"
+  ],
+  "variants": {
+    "field": "dark utility jacket without logos, radio clipped, daylight street",
+    "studio": "matte charcoal overshirt, clean neutral wall, medium shot"
+  },
+  "templates": [
+    {
+      "id": "ops_breakdown_916",
+      "label": "Operación · Desglose rápido (9:16)",
+      "niche": "logistics_ops",
+      "variantKey": "field",
+      "aspect": "9:16",
+      "mood": "clean_bright",
+      "visualBriefTemplate": "{{characterName}} explica el flujo en 5 planos cortos con transiciones limpias y {{variantPrompt}}.",
+      "sceneBeats": [
+        "hook",
+        "step_1",
+        "step_2",
+        "proof",
+        "cta"
+      ]
+    }
+  ],
+  "storyCatalog": {
+    "defaultVoiceId": "ZDVxIpoLEbnrGgDlyJil",
+    "narrationTone": "análisis directo, ritmo ágil, enfoque operativo",
+    "continuityRules": [
+      "Seguir una secuencia paso a paso sin saltos ilógicos",
+      "Preservar el mismo criterio de comparación en todo el vídeo",
+      "Evitar clichés vacíos o promesas sin respaldo"
+    ],
+    "arcs": [
+      {
+        "id": "field_breakdown",
+        "title": "Análisis · Diagnóstico y prueba",
+        "beats": [
+          {
+            "role": "hook",
+            "goal": "Fallo común o cifra llamativa"
+          },
+          {
+            "role": "evidence",
+            "goal": "Comparativa concreta en escena"
+          },
+          {
+            "role": "turning_point",
+            "goal": "Causa raíz detectada"
+          },
+          {
+            "role": "closing",
+            "goal": "Regla de decisión final"
+          }
+        ]
+      }
+    ],
+    "videoTypePreset": "educativo",
+    "stickmanRole": "explanatory_stickman",
+    "repoRoot": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_stickman_repo\\free_stick_man_video_skill"
+  },
+  "stickmanRepo": {
+    "repoDir": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_stickman_repo\\free_stick_man_video_skill",
+    "skillDir": "C:\\Users\\LIDER2\\Desktop\\Nueva carpeta (3)\\Viral Studio Factory\\vfs_stickman_repo\\free_stick_man_video_skill",
+    "enabled": true
+  }
+}

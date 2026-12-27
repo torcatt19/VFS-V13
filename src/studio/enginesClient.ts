@@ -1,5 +1,7 @@
 // Cliente del catalogo modular de motores de video (/v1/engines del Gateway).
 // Consultar el catalogo NO consume creditos. Solo `startComparison` crea trabajos de generacion.
+import type { BriefScene, VideoBrief } from './videoBrief.ts';
+import type { QuotaView } from './directorMode.ts';
 import { gwFetch, normalizeGatewayBaseUrl, type GatewayConfig } from './gatewayClient.ts';
 import type { InspectionReport } from './teamReport.ts';
 
@@ -87,6 +89,11 @@ export const GROUP_LABEL: Record<EngineGroup, string> = {
   preparados_para_conectar: 'Preparados para conectar',
   investigados: 'Investigados',
 };
+
+/** Cupos gratuitos que quedan hoy. Solo lee: no gasta nada. */
+export async function getQuotas(cfg: GatewayConfig): Promise<QuotaView[]> {
+  return (await gwFetch<{ ok: boolean; quotas?: QuotaView[] }>(cfg, '/v1/render/quotas', { method: 'GET' }, 10000)).quotas ?? [];
+}
 
 /** Convierte una ruta relativa del Gateway en URL absoluta; deja pasar https. Nunca devuelve otros esquemas. */
 export function resolveOutputUrl(cfg: GatewayConfig, url: string | undefined): string | undefined {
@@ -248,7 +255,7 @@ export interface ProduceLocalJobResult {
 /** Envia UN trabajo de video al motor indicado (sin sustitucion silenciosa: el Gateway usa ese proveedor o falla). */
 export async function submitSingleVideo(
   cfg: GatewayConfig,
-  body: { provider: string; model: string; prompt: string; aspectRatio: string; durationSec: number; imageUrl?: string },
+  body: { provider: string; model: string; prompt: string; aspectRatio: string; durationSec: number; imageUrl?: string; sourceRemixAssetId?: string; useRemixClips?: boolean; remixOverrides?: Array<Record<string, unknown>> },
   idempotencyKey: string
 ): Promise<SingleJobView> {
   const res = await gwFetch<{ job: SingleJobView }>(
@@ -301,6 +308,8 @@ export interface ProduceLocalBody {
   voiceRate?: number;
   sceneStyle?: AgentSceneStyle[];
   audioMix?: { loudnessTarget: number; musicDuckDb: number };
+  /** Elegir los clips mirándolos y revisar las escenas antes de montar, sin el acabado vertical (horizontal). */
+  sceneReview?: boolean;
   /** «Acabado profesional para redes» (solo 9:16). Ausente = acabado de siempre. */
   finishPreset?: 'social_pro';
 }
@@ -323,7 +332,7 @@ export async function previewScenePlan(cfg: GatewayConfig, script: string, visua
 }
 
 /** Reescribe un guion con instrucciones en narración natural (solo a petición; 0 créditos). 422 script_has_instructions si no se puede. */
-export async function polishScript(cfg: GatewayConfig, req: { script: string; targetSec?: number; finishPreset?: 'social_pro' }): Promise<{ narration: string; source: 'clean' | 'ai' | 'rules'; changed: boolean; removed: string[] }> {
+export async function polishScript(cfg: GatewayConfig, req: { script: string; targetSec?: number; finishPreset?: 'social_pro'; /** Vídeo fuente de Video Remix cuyos clips/escenas el Director puede usar opcionalmente. */ sourceRemixAssetId?: string; /** false = ignorar clips guardados de Remix. */ useRemixClips?: boolean }): Promise<{ narration: string; source: 'clean' | 'ai' | 'rules'; changed: boolean; removed: string[] }> {
   const res = await gwFetch<{ ok: boolean; narration: string; source: 'clean' | 'ai' | 'rules'; changed: boolean; removed: string[] }>(
     cfg,
     '/v1/agents/polish-script',
@@ -375,9 +384,14 @@ export interface DirectorRun extends DirectorBriefView {
   sceneTexts?: string[]; jobId: string; attempt: number; maxAttempts: number; strategy: string;
   /** Quién decidió: IA o reglas (Director y Productor). */ agentsRun?: { director: 'ai' | 'rules'; producer: 'ai' | 'rules' };
   /** Reintento dirigido (solo corrige lo que halló el Inspector). */ targeted?: boolean }
+/** «Con instrucciones»: separa lo que se dice, lo que se ve y los ajustes. No crea nada ni cobra créditos. */
+export async function interpretBrief(cfg: GatewayConfig, text: string, purpose?: string): Promise<VideoBrief> {
+  const res = await gwFetch<{ ok: boolean; brief: VideoBrief }>(cfg, '/v1/director/interpret', { method: 'POST', body: JSON.stringify({ text, ...(purpose ? { purpose } : {}) }) }, 75000);
+  return res.brief;
+}
 export type VoiceChoiceView = 'auto' | 'femenina' | 'masculina';
 export type SubtitleChoiceView = 'auto' | 'hormozi' | 'minimalist' | 'gaming' | 'cinema';
-export interface DirectorRequest { /** Personaje elegido (ver CharacterPicker). */ character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' }; /** «stickman»: todo el vídeo como animación de palitos (si está instalado). */ visualStyle?: 'auto' | 'stickman'; text: string; purpose: string; platform: 'vertical' | 'horizontal'; handle?: string; cta?: string; voice?: VoiceChoiceView; subtitleStyle?: SubtitleChoiceView; variants?: number[]; /** USD totales para vídeo IA de pago (solo si el Gateway lo permite). */ videoBudgetUsd?: number; /** Ajustes por escena: null = «el Director decide»; un valor sustituye la fuente de esa escena. */ sceneOverrides?: Array<{ kind: string; url?: string; query?: string; prompt?: string; generated?: boolean; variant?: number } | null>; /** Agentes IA activados (preferencia compartida). */ useAgents?: boolean; /** «Acabado profesional para redes» (solo vertical). Ausente = acabado de siempre. */ finishPreset?: 'social_pro' }
+export interface DirectorRequest { /** Planificar con las fórmulas ✓ del Radar. */ useRadarFormulas?: boolean; /** Personaje elegido (ver CharacterPicker). */ character?: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' }; /** «stickman»: todo el vídeo como animación de palitos (si está instalado). */ visualStyle?: 'auto' | 'stickman'; text: string; purpose: string; platform: 'vertical' | 'horizontal'; handle?: string; cta?: string; voice?: VoiceChoiceView; subtitleStyle?: SubtitleChoiceView; variants?: number[]; /** USD totales para vídeo IA de pago (solo si el Gateway lo permite). */ videoBudgetUsd?: number; /** Ajustes por escena: null = «el Director decide»; un valor sustituye la fuente de esa escena. */ sceneOverrides?: Array<{ kind: string; url?: string; query?: string; prompt?: string; generated?: boolean; variant?: number } | null>; /** Agentes IA activados (preferencia compartida). */ useAgents?: boolean; /** «Acabado profesional para redes» (solo vertical). Ausente = acabado de siempre. */ finishPreset?: 'social_pro'; /** «Con instrucciones»: qué se dice y qué se ve en cada escena. */ briefScenes?: BriefScene[] }
 export interface DirectorHealthItem { id: string; label: string; status: 'ok' | 'warn' | 'off'; detail: string; howTo?: string }
 export interface DirectorHealth { items: DirectorHealthItem[]; routes: string[]; summary: string }
 export interface DirectorScript { text: string; source: 'ia' | 'plantilla'; note: string; durationSec?: number }
@@ -389,11 +403,18 @@ export async function directorBrief(cfg: GatewayConfig, req: DirectorRequest): P
   return gwFetch<DirectorBriefView & { ok: boolean }>(cfg, '/v1/director/brief', { method: 'POST', body: JSON.stringify(req) }, 15000);
 }
 export async function directorProduce(cfg: GatewayConfig, req: DirectorRequest): Promise<DirectorRun> {
-  return gwFetch<DirectorRun & { ok: boolean }>(cfg, '/v1/director/produce', { method: 'POST', body: JSON.stringify(req) }, 40000);
+  return gwFetch<DirectorRun & { ok: boolean }>(cfg, '/v1/director/produce', { method: 'POST', body: JSON.stringify(req) }, req.briefScenes ? 70000 : 40000);
 }
 /** Reintento con ruta más segura. Reenvía lo pedido y el intento para que funcione aunque el Gateway se haya reiniciado. */
 export async function directorRetry(cfg: GatewayConfig, jobId: string, input?: DirectorRequest, attempt?: number): Promise<DirectorRun> {
   return gwFetch<DirectorRun & { ok: boolean }>(cfg, '/v1/director/retry', { method: 'POST', body: JSON.stringify({ jobId, input, attempt }) }, 40000);
+}
+
+export interface PostSuggestionView { caption: string; hook: string; question: string; shareLine: string; hashtags: string[]; fiction: boolean; source: 'ia' | 'reglas' }
+/** Texto para publicar el vídeo terminado (0 créditos; se guarda en el trabajo y se devuelve guardado). */
+export async function postForJob(cfg: GatewayConfig, jobId: string): Promise<PostSuggestionView> {
+  const res = await gwFetch<{ ok: boolean; publish: PostSuggestionView }>(cfg, `/v1/agents/publish/${encodeURIComponent(jobId)}`, { method: 'POST', body: JSON.stringify({}) }, 40000);
+  return res.publish;
 }
 
 /** Inspector de vídeo (0 créditos): nota técnica y, si hay IA con visión, fotogramas. 404/409 si el trabajo no es suyo o aún no terminó. */
@@ -474,6 +495,7 @@ export interface AgentsPlanRequest {
   script: string; visualMood?: string; aspectRatio?: string; sceneMedia?: AgentsSceneMedia[];
   locked?: { voiceProvider?: string; voiceId?: string; subtitleStyle?: string; music?: string };
   character?: boolean; useRadarFormulas?: boolean;
+  /** Idea visual de la persona: la lee el Director, nunca se narra. */ direction?: string;
 }
 export interface AgentsPlanResponse {
   ok: true; planId: string; sceneMedia: NonNullable<AgentsSceneMedia>[]; sceneStyle: AgentSceneStyle[]; mix: AgentsMix;
