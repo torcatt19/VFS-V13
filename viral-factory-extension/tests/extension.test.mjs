@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 
-// fileURLToPath: en Windows `pathname` da «/C:/…» con espacios codificados y la ruta no existe.
-const EXT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const EXT_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 function loadClassicScript(filename, extraGlobals = {}) {
   const code = fs.readFileSync(path.join(EXT_DIR, filename), 'utf8');
@@ -47,7 +45,7 @@ test('manifest.json is valid MV3 with MAIN inject and ISOLATED bridge + adapter 
   const isoCs = manifest.content_scripts.find((c) => c.world === 'ISOLATED');
   assert.ok(mainCs, 'MAIN content script must exist');
   assert.ok(isoCs, 'ISOLATED content script must exist');
-  assert.deepEqual(mainCs.js, ['radar-core.js', 'inject.js']);
+  assert.deepEqual(mainCs.js, ['inject.js']);
   assert.deepEqual(isoCs.js, ['mv3-bridge.js', 'studio-gateway-adapter.js', 'studio.js', 'studio-pro-ui.js']);
   assert.ok(mainCs.matches.includes('https://www.youtube.com/*'));
   assert.ok(isoCs.matches.includes('https://www.tiktok.com/*'));

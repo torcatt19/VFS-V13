@@ -9,7 +9,6 @@ import {
   Sticker,
   Trash2,
 } from 'lucide-react';
-import { GatewayImage } from './GatewayMedia.tsx';
 import type { EditorMode, StudioProject, StudioScene } from '../studio/types.ts';
 import { MAX_EXPORT_DURATION_SEC, computeTotalDuration, formatTimecode } from '../studio/validators.ts';
 
@@ -143,8 +142,9 @@ export function BottomTimeline({
                           MP4
                         </div>
                       ) : (
-                        <GatewayImage
-                          url={scene.mediaUrl}
+                        <img
+                          src={scene.mediaUrl}
+                          alt=""
                           className="w-9 h-10 rounded-sm object-cover shrink-0 bg-black"
                         />
                       )

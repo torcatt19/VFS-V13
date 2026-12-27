@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadGatewayConfig } from '../core/config.js';
 import { buildGatewayApp } from '../app.js';
-import { RadarV9Store, buildFormulaPromptBlock, computeFormulaReferences, sanitizeRadarV9Clip } from './radar.js';
+import { RadarV9Store, buildFormulaPromptBlock } from './radar.js';
 
 const AUTH = { authorization: 'Bearer vf_test_token_123' };
 
@@ -102,24 +102,4 @@ test('Radar v9: persiste en archivo JSON y lo recarga', () => {
   assert.equal(b.get('otra').library.length, 0);
   assert.equal(buildFormulaPromptBlock([]), '');
   fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('Radar 10: guarda los datos reales del vídeo y el Director sabe cuánto rindió, sus temas y su audio', () => {
-  const clip = sanitizeRadarV9Clip({
-    id: 'IG:DhPYBwPPdK8', platform: 'IG', author: '@pequena', url: 'https://www.instagram.com/reel/DhPYBwPPdK8/', views: 27000, likes: 1100, comments: 30,
-    takenAt: 1798000000000, hashtags: ['#espacio', '#Misterio', 'sinalmohadilla', '#<script>'], audio: 'Interstellar Theme · Hans Zimmer',
-    outlierScore: 126, outlierRatio: 27, outlierBasis: 'cuenta (3 vídeos)', dataSource: 'red', useAsReference: true,
-    dna: { hookType: 'Historia que empieza en el pasado', structure: 'Gancho -> Desarrollo -> Remate', cutPaceSec: 1.6, whyItWorks: 'w', storyboard: [] },
-  })!;
-  assert.deepEqual(clip.hashtags, ['#espacio', '#misterio']);
-  assert.equal(clip.outlierScore, 99, 'puntuación acotada');
-  assert.equal(clip.likes, 1100);
-  assert.equal(clip.dataSource, 'red');
-  const block = buildFormulaPromptBlock(computeFormulaReferences([clip]).formulaSummary);
-  assert.match(block, /rindió ×27 lo normal de su cuenta/);
-  assert.match(block, /Temas que se repiten.*#espacio #misterio/);
-  assert.match(block, /no copies/);
-  const old = sanitizeRadarV9Clip({ id: 'viejo', useAsReference: true, dna: { hookType: 'x' } })!;
-  assert.equal(old.hashtags, undefined, 'un clip antiguo de la biblioteca sigue valiendo tal cual');
-  assert.doesNotMatch(buildFormulaPromptBlock(computeFormulaReferences([old]).formulaSummary), /rindió|Temas/);
 });

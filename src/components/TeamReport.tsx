@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Wrench } from 'lucide-react';
-import { inspectJob, postForJob, type AgentNoteView, type PostSuggestionView } from '../studio/enginesClient.ts';
-import { loadGatewayConfig, type GatewayConfig } from '../studio/gatewayClient.ts';
+import { inspectJob, type AgentNoteView } from '../studio/enginesClient.ts';
+import type { GatewayConfig } from '../studio/gatewayClient.ts';
 import { teamReportLines, type AgentsRunView, type InspectionReport } from '../studio/teamReport.ts';
 import { button } from '../ui/styles.ts';
 
@@ -50,13 +50,9 @@ interface Props {
   /** Mensaje tras pulsar el botón (p. ej. «ya se corrigió una vez»). */
   fixNote?: string | null;
   fixLabel?: string;
-  /** Solo informa: sin botón de corregir (el Modo director ya aplicó la corrección automática). */
-  readOnly?: boolean;
-  /** Vídeo terminado: debajo sale el texto listo para publicarlo. */
-  publishJobId?: string | null;
 }
 
-export function TeamReport({ job, onFix, autoFix, onAutoFixChange, fixBusy = false, fixNote, fixLabel = 'Corregir con el Inspector', readOnly = false, publishJobId }: Props) {
+export function TeamReport({ job, onFix, autoFix, onAutoFixChange, fixBusy = false, fixNote, fixLabel = 'Corregir con el Inspector' }: Props) {
   const lines = teamReportLines(job);
   const ins = job.inspection;
   const fixable = Boolean(ins && !ins.passed && ins.issues.some((i) => i.fix !== 'none'));
@@ -79,7 +75,7 @@ export function TeamReport({ job, onFix, autoFix, onAutoFixChange, fixBusy = fal
           {ins.issues.map((i, k) => <li key={k}>{i.scene >= 0 ? `Escena ${i.scene + 1}` : 'Vídeo'} · {SEVERITY[i.severity]}: {i.detail}</li>)}
         </ul>
       )}
-      {fixable && !readOnly && (
+      {fixable && (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={`${btn} border-vf-accent text-vf-accent`} disabled={fixBusy} onClick={onFix}>
             <Wrench className="w-4 h-4 inline mr-1" aria-hidden />{fixBusy ? 'Corrigiendo…' : fixLabel}
@@ -93,33 +89,6 @@ export function TeamReport({ job, onFix, autoFix, onAutoFixChange, fixBusy = fal
         </div>
       )}
       {fixNote && <p role="status" className="text-xs text-vf-warn">{fixNote}</p>}
-      {publishJobId && <PostCard jobId={publishJobId} />}
     </section>
-  );
-}
-
-/** Texto para publicar en Reels, TikTok o Shorts, con botón de copiar. Se pide una vez por vídeo. */
-function PostCard({ jobId }: { jobId: string }) {
-  const [post, setPost] = useState<PostSuggestionView | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    setState('loading'); setPost(null); setCopied(false);
-    postForJob(loadGatewayConfig(), jobId).then((p) => { if (alive) { setPost(p); setState('ready'); } }).catch(() => { if (alive) setState('error'); });
-    return () => { alive = false; };
-  }, [jobId]);
-  if (state === 'error') return null;
-  return (
-    <div className="rounded-lg border border-white/10 p-2 space-y-1.5" aria-label="Texto para publicar">
-      <p className="text-xs font-semibold">Texto para publicar {post?.source === 'reglas' && <span className="font-normal text-vf-muted">(sin IA: revísalo)</span>}</p>
-      {state === 'loading' ? <p className="text-xs text-vf-muted" role="status">Escribiendo el texto de la publicación…</p> : (
-        <>
-          <textarea readOnly value={post!.caption} rows={7} className="w-full rounded-md bg-black/20 border border-white/10 p-2 text-xs text-vf-subtle resize-y" onFocus={(e) => e.currentTarget.select()} />
-          <button type="button" className={btn} onClick={() => { void navigator.clipboard?.writeText(post!.caption).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? 'Copiado' : 'Copiar texto'}</button>
-          {post!.fiction && <p className="text-xs text-vf-muted">Lleva el aviso de ficción: la historia cuenta hechos inventados.</p>}
-        </>
-      )}
-    </div>
   );
 }

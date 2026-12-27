@@ -1,6 +1,4 @@
-import { EasyRemixCard } from './resources/EasyRemixCard.tsx';
-import { clearRemixSession, saveRemixSession, useRemixSession } from '../studio/remixSession';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+﻿import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { AlertTriangle, Clapperboard, Download, RotateCcw, X } from 'lucide-react';
 import { EnginesCatalogPanel } from './resources/EnginesCatalogPanel.tsx';
 import { EasyCreatePanel } from './EasyCreatePanel.tsx';
@@ -15,9 +13,6 @@ import {
   getSingleJob,
   listEngines,
   agentsPlan,
-  directorProduce,
-  directorRetry,
-  type DirectorRequest,
   previewScenePlan,
   polishScript,
   recommendEngines,
@@ -68,8 +63,6 @@ import { socialFinishFor,
 import { chip as sharedChip } from '../ui/styles.ts';
 import { requestProductMode } from '../ui/ModeSwitch.tsx';
 import { CharacterPicker } from './CharacterPicker.tsx';
-import { BriefEditor, useBriefDraft } from './BriefEditor.tsx';
-import { applyBrief, briefReady, type VideoBrief } from '../studio/videoBrief.ts';
 import { readCharacterSelection, toRequestCharacter } from '../studio/characterSelection.ts';
 import { hasSavedPref, loadSharedCreatePrefs, patchSharedCreatePrefs } from '../studio/sharedCreatePrefs.ts';
 import { radarFormulasEnabled } from '../studio/radarV9Client.ts';
@@ -115,18 +108,11 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [tab, setTab] = useState<'crear' | 'motores'>('crear');
   const [mode, setMode] = useState<CreateMode>(initialPrompt?.trim() ? 'single' : 'script');
   const [kind, setKind] = useState<CreateKind>('t2v');
-  // «Con instrucciones»: es un guion por escenas que hace el equipo a partir de lo que la persona explica.
-  const [withBrief, setWithBrief] = useState(false);
-  const [instructions, setInstructions] = useBriefDraft();
-  const briefRun = useRef<{ req: DirectorRequest; attempt: number; fixed: boolean } | null>(null);
   const [script, setScript] = useState('');
   const [subStyle, setSubStyle] = useState<ScriptSubtitleStyle>(prefs0.current.subStyle);
   const [mood, setMood] = useState<ScriptMood>(prefs0.current.mood);
   const [withMusic, setWithMusic] = useState(prefs0.current.withMusic);
   const [withVoice, setWithVoice] = useState(prefs0.current.withVoice);
-  const [visualBrief, setVisualBrief] = useState('');
-  const visualBriefRef = useRef('');
-  visualBriefRef.current = visualBrief;
   const [cta, setCta] = useState(prefs0.current.cta);
   const [handle, setHandle] = useState(prefs0.current.handle);
   const [planScenes, setPlanScenes] = useState<PlanScene[]>([]);
@@ -162,7 +148,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const [selectedKey, setSelectedKey] = useState<'auto' | string>('auto');
   const [choices, setChoices] = useState<EngineChoice[]>([]);
   const [caps, setCaps] = useState<ProduceLocalCapabilities | null>(null);
-  const remixSession = useRemixSession();
   const [advice, setAdvice] = useState<ReturnType<typeof emptyAdvice> | null>(null);
   const [loading, setLoading] = useState(true);
   const [online, setOnline] = useState(false);
@@ -203,9 +188,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const aiAvailable = choices.some((c) => c.type === 'ai');
   const aiImageAvailable = Boolean(caps?.aiImage.available);
   const baseCheck = scriptMode ? canSubmitScript(script, online) : canSubmit(prompt, kind, imageUrl, choice);
-  const submitCheck = withBrief
-    ? !online ? { ok: false, reason: 'Enciende el Gateway para poder crear.' } : briefReady(instructions.brief ?? null) ? { ok: true, reason: '' } : { ok: false, reason: 'Escribe tus instrucciones y pulsa «Preparar las escenas».' }
-    : scriptMode && baseCheck.ok && sceneUploading ? { ok: false, reason: 'Espera a que termine la subida del archivo.' } : scriptMode && baseCheck.ok && planError ? { ok: false, reason: planError } : baseCheck;
+  const submitCheck = scriptMode && baseCheck.ok && sceneUploading ? { ok: false, reason: 'Espera a que termine la subida del archivo.' } : scriptMode && baseCheck.ok && planError ? { ok: false, reason: planError } : baseCheck;
 
   useEffect(() => {
     mounted.current = true;
@@ -304,7 +287,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
           ...(subLocked ? { subtitleStyle: subStyle } : {}),
         },
         character: Boolean(toRequestCharacter(readCharacterSelection())), useRadarFormulas: radarFormulasEnabled(),
-        ...(visualBriefRef.current.trim() ? { direction: visualBriefRef.current.trim().slice(0, 500) } : {}),
       });
       // Respuesta vieja (otro guion, otra petición o agentes apagados): se ignora.
       if (!mounted.current || req !== agentsReq.current || !useAgentsRef.current) return;
@@ -462,7 +444,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
       const r = await submitProduceLocal(
         cfgRef.current,
         buildProduceLocalBody(
-          { script, aspect, subStyle, subLocked, mood, withVoice, withMusic, socialFinish, cta, handle, visualBrief: visualBrief.trim() || undefined, audioMode: (!withVoice ? 'sfx_only' : 'voice_and_sfx'), sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined, character: toRequestCharacter(readCharacterSelection()), ...(remixSession.sourceRemixAssetId ? { sourceRemixAssetId: remixSession.sourceRemixAssetId, useRemixClips: remixSession.useRemixClips } : {}) },
+          { script, aspect, subStyle, subLocked, mood, withVoice, withMusic, socialFinish, cta, handle, sceneMedia: planScenes.length === edits.length ? buildSceneMedia(edits) : undefined, character: toRequestCharacter(readCharacterSelection()) },
           fresh ? { sceneStyle: ad.plan.sceneStyle, mix: ad.plan.mix } : undefined
         ),
         intentKey.current
@@ -478,46 +460,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
     }
   }
 
-  /** Pone en el panel lo que pidieron las instrucciones. También al traerlas ya leídas desde el Modo fácil. */
-  function applyBriefSettings(b: VideoBrief) {
-    if (b.platform) setAspect(b.platform === 'horizontal' ? '16:9' : '9:16');
-    if (b.subtitleStyle) setSubStyle(b.subtitleStyle);
-    if (b.visualMood) setMood(b.visualMood);
-    if (b.withMusic !== undefined) setWithMusic(b.withMusic);
-    if (b.withVoice !== undefined) setWithVoice(b.withVoice);
-    if (b.cta) setCta(b.cta);
-  }
-
-  async function generateFromBrief() {
-    const brief = instructions.brief;
-    if (!submitCheck.ok || !brief) return;
-    scriptRef.current = true;
-    setFixApplied(false); setFixNote(null); setPhase('running'); setMessage(null); setJob(null); setScriptInfo(null); setUsedChoice(undefined);
-    try {
-      const base = {
-        text: '', purpose: brief.purpose, platform: aspect === '16:9' ? 'horizontal' as const : 'vertical' as const,
-        ...(cta.trim() ? { cta: cta.trim() } : {}), ...(handle.trim() ? { handle: handle.trim() } : {}),
-        subtitleStyle: subStyle, useAgents, character: toRequestCharacter(readCharacterSelection()),
-        ...(socialFinishFor(socialFinish, aspect) ? { finishPreset: 'social_pro' as const } : {}),
-        ...({ visualMood: mood, withMusic, withVoice, ...(visualBrief.trim() ? { studio: { direction: visualBrief.trim() } } : {}) } as Record<string, unknown>),
-      } as DirectorRequest;
-      // Los ajustes de este panel ya se pusieron según las instrucciones: si la persona los cambió después, mandan los del panel.
-      const req = applyBrief(base, { ...brief, subtitleStyle: undefined, visualMood: undefined, withMusic: undefined, withVoice: undefined, cta: undefined });
-      const r = await directorProduce(cfgRef.current, req);
-      if (!mounted.current) return;
-      briefRun.current = { req, attempt: r.attempt, fixed: false };
-      setScriptInfo({ scenes: r.scenes, sec: r.totalDurationSec });
-      schedulePoll(r.jobId);
-    } catch (e) {
-      if (!mounted.current) return;
-      setPhase('error');
-      setMessage(e instanceof Error ? e.message : 'No se pudo crear el vídeo.');
-    }
-  }
-
   async function generate() {
-    if (withBrief) return generateFromBrief();
-    briefRun.current = null;
     if (scriptMode) return generateScript();
     scriptRef.current = false;
     if (!submitCheck.ok || !choice) return;
@@ -536,11 +479,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
           aspectRatio: aspect,
           durationSec: effectiveDuration,
           imageUrl: kind === 'i2v' ? imageUrl.trim() : undefined,
-          ...(remixSession.sourceRemixAssetId ? {
-            sourceRemixAssetId: remixSession.sourceRemixAssetId,
-            useRemixClips: remixSession.useRemixClips,
-            ...(remixSession.useRemixClips && remixSession.remixOverrides?.length ? { remixOverrides: remixSession.remixOverrides } : {}),
-          } : {}),
         },
         intentKey.current
       );
@@ -646,24 +584,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   const busy = phase === 'running';
   const inspected = useJobInspection(() => cfgRef.current, scriptMode && phase === 'done' && job?.status === 'completed' ? job.id : null);
 
-  async function fixBriefRun(run: { req: DirectorRequest; attempt: number; fixed: boolean }, done: SingleJobView) {
-    if (run.fixed) { setFixNote('Este vídeo ya se corrigió una vez. Si no te convence, cambia las escenas y créalo de nuevo.'); return; }
-    run.fixed = true;
-    setPhase('running'); setFixNote(null); setJob(null);
-    try {
-      const next = await directorRetry(cfgRef.current, done.id, run.req, run.attempt);
-      if (!mounted.current) return;
-      run.attempt = next.attempt;
-      schedulePoll(next.jobId);
-    } catch (e) {
-      if (!mounted.current) return;
-      setJob(done); setPhase('done');
-      setFixNote(e instanceof Error ? e.message : 'No se pudo corregir; te queda la primera versión.');
-    }
-  }
-
   function fixWithInspector() {
-    if (briefRun.current && job) { void fixBriefRun(briefRun.current, job); return; }
     const issues = inspected.inspection?.issues ?? [];
     if (planScenes.length === 0 || planScenes.length !== edits.length) {
       setFixNote('Para aplicar las correcciones abre «Plan de escenas» con este guion y vuelve a pulsar el botón.');
@@ -681,48 +602,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
   }
   const aiChoices = choices.filter((c) => c.type === 'ai');
   const draftChoice = choices.find((c) => c.type === 'draft');
-
-  const remixSection = (
-    <>
-                          {remixSession.sourceRemixAssetId && (
-            <div data-vf-remix-chip="director-modal" className="flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg border border-vf-ok/30 bg-vf-ok/10 text-vf-ok px-3 py-2 mb-2">
-              <span>Video base Remix: {remixSession.sourceRemixAssetId}</span>
-              <label className="inline-flex items-center gap-1 cursor-pointer">
-                <input type="checkbox" checked={remixSession.useRemixClips} onChange={(e) => saveRemixSession({ useRemixClips: e.target.checked })} />
-                <span>Reutilizar clips</span>
-              </label>
-              <button type="button" className="underline cursor-pointer" onClick={() => clearRemixSession()}>Quitar</button>
-            </div>
-          )}
-          <details data-vf-remix-panel="director-modal" className="rounded-xl border border-white/10 bg-vf-card/60 p-2.5 mb-3">
-            <summary className="cursor-pointer text-xs font-medium select-none">
-              Opcional · Reutilizar clips de un vídeo base (Video Remix)
-            </summary>
-            <div className="mt-2">
-              <EasyRemixCard
-                gatewayConfig={cfgRef.current}
-                platform={aspect === '16:9' ? 'horizontal' : 'vertical'}
-                initialScript={script}
-                objective="Director"
-                sourceRemixAssetId={remixSession.sourceRemixAssetId}
-                useRemixClips={remixSession.useRemixClips}
-                onChangeUseRemix={(v) => saveRemixSession({ useRemixClips: v })}
-                onPrepared={(info) => {
-                  saveRemixSession({
-                    sourceRemixAssetId: info.sourceAssetId,
-                    useRemixClips: true,
-                    remixNote: `Vídeo listo (${info.fileName}): ${info.clipCount} fragmentos reales disponibles.`,
-                  });
-                }}
-                onClear={() => clearRemixSession()}
-                onApplyAdvancedOverrides={(overrides, sceneTexts, note) => {
-                  saveRemixSession({ remixOverrides: overrides as Array<Record<string, unknown>>, remixNote: note });
-                }}
-              />
-            </div>
-          </details>
-    </>
-  );
 
   return (
     <div
@@ -761,9 +640,8 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
               <div className="space-y-2">
                 <h2 className="text-sm font-semibold text-vf-subtle">1 · ¿Qué quieres crear?</h2>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Modo de creación">
-                  <button type="button" className={chip(!scriptMode)} onClick={() => { setWithBrief(false); switchMode('single'); }} disabled={busy}>Clip con IA o imagen</button>
-                  <button type="button" className={chip(scriptMode && !withBrief)} onClick={() => { setWithBrief(false); if (withBrief && phase !== 'form') reset(); switchMode('script'); }} disabled={busy}>Guion → vídeo por escenas</button>
-                  <button type="button" className={chip(withBrief)} onClick={() => { if (!withBrief && phase !== 'form') reset(); switchMode('script'); setWithBrief(true); if (!withBrief && instructions.brief) applyBriefSettings(instructions.brief); }} disabled={busy}>Con instrucciones</button>
+                  <button type="button" className={chip(!scriptMode)} onClick={() => switchMode('single')} disabled={busy}>Clip con IA o imagen</button>
+                  <button type="button" className={chip(scriptMode)} onClick={() => switchMode('script')} disabled={busy}>Guion → vídeo por escenas</button>
                 </div>
                 <p className="text-xs text-vf-muted">
                   {scriptMode
@@ -778,10 +656,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                     <button type="button" className={chip(kind === 'i2v')} onClick={() => setKind('i2v')} disabled={busy}>Animar una imagen</button>
                   </div>
                 )}
-                {withBrief ? (
-                  <BriefEditor value={instructions} getConfig={() => cfgRef.current} online={online} disabled={busy} onChange={setInstructions}
-                    onUnderstood={applyBriefSettings} />
-                ) : scriptMode ? (
+                {scriptMode ? (
                   <>
 <label htmlFor="vf-crear-guion" className="block text-sm text-vf-subtle">Escribe tu guion (una idea por frase)</label>
                     <textarea
@@ -840,7 +715,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
               </div>
 
               {scriptMode && (
-                <>
                 <div className="space-y-3">
                   <h2 className="text-sm font-semibold text-vf-subtle">2 · Estilo</h2>
                   <div className="space-y-1">
@@ -860,10 +734,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                     </div>
                   </div>
                   <CharacterPicker cfg={cfgRef.current} compact disabled={busy} />
-                  <label className="block text-xs text-vf-muted">Idea visual (opcional)
-                    <textarea rows={2} maxLength={500} value={visualBrief} disabled={busy} onChange={(e) => setVisualBrief(e.target.value)} placeholder="Ej.: cine oscuro, lluvia, siempre el mismo hombre con abrigo gris" className="mt-1 w-full rounded-lg bg-vf-card border border-white/15 px-3 py-2 text-sm text-vf-text resize-y" />
-                    <span className="block mt-1">Se la pasamos al Director para las escenas que sugiere. No se lee ni se escribe en el vídeo.</span>
-                  </label>
                   <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
                     <input type="checkbox" checked={useAgents} onChange={(e) => { setUseAgents(e.target.checked); patchSharedCreatePrefs({ useAgents: e.target.checked }); }} disabled={busy} className="w-5 h-5 mt-0.5 accent-vf-accent" />
                     <span>Usar Director y Productor IA<span className="block text-xs text-vf-muted">Sugieren las escenas que dejes sin elegir y la voz, la música y la mezcla. Lo que elijas tú manda siempre.</span></span>
@@ -874,7 +744,7 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   </label>
                   <label className="flex items-center gap-3 min-h-11 text-sm cursor-pointer">
                     <input type="checkbox" checked={withMusic} onChange={(e) => setWithMusic(e.target.checked)} disabled={busy} className="w-5 h-5 accent-vf-accent" />
-                    Música de fondo (pista real libre; sintética si no hay red)
+                    Música de fondo (sintética, sin derechos)
                   </label>
                   <label className="flex items-start gap-3 min-h-11 text-sm cursor-pointer">
                     <input type="checkbox" checked={withVoice} onChange={(e) => setWithVoice(e.target.checked)} disabled={busy} className="w-5 h-5 mt-0.5 accent-vf-accent" />
@@ -891,17 +761,15 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                     </div>
                   </div>
                 </div>
+              )}
 
-              {scriptMode && !withBrief && (
-                <>
-                {remixSection}
-<div className="space-y-2">
+              {scriptMode && (
+                <div className="space-y-2">
                   <h2 className="text-sm font-semibold text-vf-subtle">3 · Escenas e imágenes</h2>
                   {planError && <p role="alert" className="text-sm text-vf-danger">{planError}</p>}
                   {(pendingRewrite || instructionsBlocked || undoScript !== null) && (
                     <div className="flex flex-wrap items-center gap-2">
                       {(pendingRewrite || instructionsBlocked) && <button type="button" onClick={() => void rewriteWithAi()} disabled={busy || polishing} className="rounded-lg border border-vf-accent/60 px-3 py-1 text-sm text-vf-accent disabled:opacity-50">{polishing ? 'Reescribiendo…' : 'Reescribir con IA'}</button>}
-                      {instructionsBlocked && <button type="button" onClick={() => { setInstructions({ text: script }); setWithBrief(true); }} disabled={busy} className="rounded-lg border border-vf-accent/60 px-3 py-1 text-sm text-vf-accent disabled:opacity-50">Seguir estas instrucciones</button>}
                       {undoScript !== null && <button type="button" onClick={undoRewrite} disabled={busy || polishing} className="rounded-lg border border-white/20 px-3 py-1 text-sm text-vf-subtle disabled:opacity-50">Deshacer</button>}
                       {polishError && <span role="alert" className="text-xs text-vf-danger">{polishError}</span>}
                     </div>
@@ -913,11 +781,9 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   )}
                   {agentsNote && <p className="text-xs text-vf-muted">{agentsNote}</p>}
                 </div>
-                </>
               )}
 
               {!scriptMode && (<>
-                {remixSection}
               <div className="space-y-2">
                 <h2 className="text-sm font-semibold text-vf-subtle">2 · Motor</h2>
                 {loading && <p className="text-sm text-vf-muted">Comprobando qué motores están conectados…</p>}
@@ -994,7 +860,6 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                   </div>
                 )}
               </div>
-                </>)}
             </section>
 
             {/* Divisor redimensionable (solo escritorio) */}
@@ -1055,12 +920,10 @@ function AdvancedCreateVideoPanel({ onClose, standalone = false, initialPrompt =
                 </ul>
               )}
               {scriptMode && (
-                <>
                 <TeamReport
                   job={{ character: job?.result?.character, inspection: inspected.inspection, inspectionStatus: inspected.status }}
-                  onFix={fixWithInspector} autoFix={false} fixNote={fixNote}
-                  publishJobId={job?.status === 'completed' ? job.id : null} />
-                </>)}
+                  onFix={fixWithInspector} autoFix={false} fixNote={fixNote} />
+              )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={chip(false)} onClick={() => void download()}>
                   <Download className="w-4 h-4 inline mr-1" aria-hidden />

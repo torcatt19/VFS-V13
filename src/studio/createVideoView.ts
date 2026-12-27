@@ -1,4 +1,4 @@
-// Logica pura del panel "Crear video" (sin React ni red). Se prueba con node --test.
+﻿// Logica pura del panel "Crear video" (sin React ni red). Se prueba con node --test.
 // Principio: el usuario solo ve opciones que SI se pueden usar con lo que eligio antes (tipo -> motor -> duracion).
 import type { AgentSceneStyle, AgentsMix, AgentsPlanResponse, EngineRecommendation, ProduceLocalBody, SceneSourceReport } from './enginesClient.ts';
 
@@ -443,16 +443,12 @@ export interface ProduceLocalState {
   script: string; aspect: CreateAspect; subStyle: ScriptSubtitleStyle; mood: ScriptMood; withVoice: boolean; withMusic: boolean;
   /** «Acabado profesional para redes»: con 9:16 el cuerpo lleva finishPreset: 'social_pro'. Ausente/false = cuerpo de siempre. */ socialFinish?: boolean;
   cta: string; handle: string; /** La persona eligió los subtítulos a propósito (aunque sea el de por defecto): el Productor no los cambia. */ subLocked?: boolean; sceneMedia: SceneMediaItem[] | undefined; character: { id: string; mode: 'auto' | 'pause_side' | 'walk_across' | 'none' } | undefined;
-  sourceRemixAssetId?: string;
-  useRemixClips?: boolean;
-  visualBrief?: string;
-  audioMode?: 'voice_and_sfx' | 'sfx_only' | 'muted';
 }
 export interface ProduceAgents { sceneStyle: AgentSceneStyle[]; mix: AgentsMix }
 
 const BODY_SUBTITLES = ['hormozi', 'minimalist', 'gaming', 'cinema'];
 const BODY_MOODS = ['neon_cyber', 'cinematic', 'warm_film', 'dark_moody', 'clean_bright'];
-const BODY_PROVIDERS = ['elevenlabs', 'edge_tts', 'local_windows', 'gemini', 'openai'];
+const BODY_PROVIDERS = ['edge_tts', 'local_windows', 'gemini', 'openai', 'elevenlabs'];
 
 /** `social_pro` solo con la preferencia activada y formato vertical 9:16; si no, undefined (no se envía nada). */
 export function socialFinishFor(socialFinish: boolean | undefined, aspect: CreateAspect): 'social_pro' | undefined {
@@ -475,26 +471,8 @@ export function buildProduceLocalBody(s: ProduceLocalState, agents?: ProduceAgen
     sceneMedia: s.sceneMedia,
     character: s.character,
   };
-  const extra = body as unknown as Record<string, unknown>;
-  const brief = s.visualBrief?.trim().slice(0, 8000);
-  if (brief) extra.visualBrief = brief;
-  if (s.audioMode === 'muted') {
-    extra.audioMode = 'muted';
-    body.music = 'none';
-  } else if (s.audioMode === 'sfx_only') {
-    extra.audioMode = 'sfx_only';
-    body.voiceProvider = 'none';
-  } else if (s.audioMode === 'voice_and_sfx') {
-    extra.audioMode = 'voice_and_sfx';
-  }
-  if (s.sourceRemixAssetId) {
-    extra.sourceRemixAssetId = s.sourceRemixAssetId;
-    extra.useRemixClips = s.useRemixClips !== false;
-  }
   const finish = socialFinishFor(s.socialFinish, s.aspect);
   if (finish) body.finishPreset = finish;
-  // Sin el acabado para redes (horizontal, o vertical con agentes y la casilla quitada) los clips también se eligen mirándolos y se revisan antes de montar.
-  if (!finish && (agents || s.aspect === '16:9')) body.sceneReview = true;
   if (!agents) return body;
   const { mix } = agents;
   body.sceneStyle = agents.sceneStyle.map((st, i) => ({ ...st, ...(mix.sfxByScene[i] ? { sfx: mix.sfxByScene[i] } : {}) }));

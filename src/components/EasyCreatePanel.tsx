@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clapperboard, Download, RefreshCw, RotateCcw, Settings2, Sparkles, X } from 'lucide-react';
 import { GatewayVideo } from './resources/GatewayVideo.tsx';
-import { EasyRemixCard } from './resources/EasyRemixCard.tsx';
 import { MyVideosPanel } from './resources/MyVideosPanel.tsx';
 import { checkGatewayHealth, gwFetch, loadGatewayConfig, type GatewayConfig } from '../studio/gatewayClient.ts';
 import { TeamReport, useJobInspection } from './TeamReport.tsx';
@@ -35,8 +34,6 @@ import { ScenePlanEditor } from './ScenePlanEditor.tsx';
 import { chip } from '../ui/styles.ts';
 import { button, optionCard } from '../ui/styles.ts';
 import { CharacterPicker } from './CharacterPicker.tsx';
-import { BriefEditor, useBriefDraft } from './BriefEditor.tsx';
-import { applyBrief, briefReady } from '../studio/videoBrief.ts';
 import { readCharacterSelection, toRequestCharacter } from '../studio/characterSelection.ts';
 const card = optionCard;
 const btn = button('secondary');
@@ -66,12 +63,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
   const [purpose, setPurpose] = useState<string | null>(null);
   const [platform, setPlatform] = useState<'vertical' | 'horizontal'>('vertical');
   const [brand, setBrand] = useState<BrandProfile>(() => { try { return parseBrand(window.localStorage.getItem(BRAND_KEY)); } catch { return { ...EMPTY_BRAND }; } });
-  const [inputMode, setInputMode] = useState<'text' | 'idea' | 'brief'>('text');
-  const [instructions, setInstructions] = useBriefDraft();
-  const [remixOverrides, setRemixOverrides] = useState<Array<{ kind: 'video'; url: string } | null> | null>(null);
-  const [remixNote, setRemixNote] = useState<string | null>(null);
-  const [sourceRemixAssetId, setSourceRemixAssetId] = useState<string | null>(null);
-  const [useRemixClips, setUseRemixClips] = useState(true);
+  const [inputMode, setInputMode] = useState<'text' | 'idea'>('text');
   const [idea, setIdea] = useState('');
   // Duración pedida en unas instrucciones pegadas («de 30 segundos»): el guion se escribe a esa medida.
   const [ideaSec, setIdeaSec] = useState<number | undefined>(undefined);
@@ -195,10 +187,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
   };
 
   const stickmanReady = health?.items.some((i) => i.id === 'stickman' && i.status === 'ok') ?? false;
-  const check = inputMode !== 'brief' ? canCreateEasy(text, purpose, online)
-    : !online ? { ok: false, reason: 'Enciende el Gateway para poder crear.' }
-    : !briefReady(instructions.brief ?? null) ? { ok: false, reason: 'Escribe tus instrucciones y pulsa «Preparar las escenas».' }
-    : !purpose ? { ok: false, reason: 'Elige para qué es el vídeo.' } : { ok: true, reason: '' };
+  const check = canCreateEasy(text, purpose, online);
 
   function follow(r: DirectorRun, fails = 0) {
     timer.current = setTimeout(async () => {
@@ -273,11 +262,10 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
   }
 
   async function create(over?: { text: string; variants?: number[]; voice?: 'auto' | 'femenina' | 'masculina'; purpose?: string; platform?: 'vertical' | 'horizontal'; freeOnly?: boolean }) {
-    const brief = !over && inputMode === 'brief' ? instructions.brief : undefined;
     const useText = (over?.text ?? text).trim();
     const usePurpose = over?.purpose ?? purpose;
     const usePlatform = over?.platform ?? platform;
-    if (!usePurpose || !(brief ? check.ok : canCreateEasy(useText, usePurpose, online).ok)) return;
+    if (!usePurpose || !canCreateEasy(useText, usePurpose, online).ok) return;
     cancelled.current = false;
     setPhase('running'); setMessage(null); setJob(null); keptRef.current = null;
     setTargetedDone(0); setFixNote(null); autoFiredFor.current = null;
@@ -285,9 +273,9 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
       const fields = brandToRequestFields(brand);
             const aiSyncedPrefs = loadSyncedAiModePrefs();
       const livePlan = !over && plan && plan.text === useText ? plan : null;
-      const sceneOverrides = livePlan ? buildSceneOverrides(planEdits, planTouched) : (remixOverrides && remixOverrides.some(Boolean) ? remixOverrides : undefined);
+      const sceneOverrides = livePlan ? buildSceneOverrides(planEdits, planTouched) : undefined;
       const planVariantsUsed = livePlan && planVariants.length === livePlan.scenes.length && planVariants.some((v) => v > 0) ? planVariants : undefined;
-      const base: DirectorRequest = {
+      const req: DirectorRequest = {
         text: useText,
         purpose: usePurpose,
         platform: usePlatform,
@@ -295,11 +283,9 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
         ...(aiSyncedPrefs.handle.trim() ? { handle: aiSyncedPrefs.handle.trim() } : {}),
         ...(aiSyncedPrefs.cta.trim() ? { cta: aiSyncedPrefs.cta.trim() } : {}),
         useAgents: aiSyncedPrefs.useAgents,
-        ...(radarFormulasEnabled() ? { useRadarFormulas: true } : {}),
         // «Acabado profesional para redes»: solo con la preferencia activada y formato vertical (9:16).
         ...(socialFinishFor(loadSharedCreatePrefs().socialFinish, usePlatform === 'vertical' ? '9:16' : '16:9') ? { finishPreset: 'social_pro' as const } : {}),
         ...(sceneOverrides ? { sceneOverrides } : {}),
-        ...(sourceRemixAssetId ? { sourceRemixAssetId, useRemixClips } : {}),
         ...(planVariantsUsed ? { variants: planVariantsUsed } : {}),
         character: toRequestCharacter(readCharacterSelection()),
         ...({
@@ -309,7 +295,6 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
           ...(hasSavedPref('withMusic') ? { withMusic: aiSyncedPrefs.withMusic } : {}),
           ...(hasSavedPref('withVoice') ? { withVoice: aiSyncedPrefs.withVoice } : {}),
         } as Record<string, unknown>), ...(over?.voice && over.voice !== 'auto' ? { voice: over.voice } : {}), ...(over?.variants ? { variants: over.variants } : {}), ...(!over?.freeOnly && allowPaid && videoBudget > 0 ? { videoBudgetUsd: videoBudget } : {}), ...(visualStyle === 'stickman' && stickmanReady ? { visualStyle: 'stickman' as const } : {}) };
-      const req = brief ? applyBrief(base, brief) : base;
       reqRef.current = req;
       const r = await directorProduce(cfgRef.current, req);
       if (!mounted.current) return;
@@ -320,14 +305,8 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
     } catch (e) {
       const hint = instructionsHint(e);
       if (hint && mounted.current) {
-        setPhase('form');
-        // Lo pegado eran órdenes («Hazme un vídeo de 30 s sobre…»): no se narra; se pasa entero a «Con instrucciones» para seguirlas.
-        if (!over) {
-          setInputMode('brief'); setInstructions({ text: useText });
-          setScriptNote({ ok: true, text: 'Esto son instrucciones, no el texto que se va a decir. Pulsa «Preparar las escenas» y las sigo.' });
-          return;
-        }
-        setInputMode('idea');
+        // Lo pegado eran órdenes («Hazme un vídeo de 30 s sobre…»): no se narra; se pasa a «Solo tengo una idea» con la idea lista.
+        setPhase('form'); setInputMode('idea');
         if (hint.idea) setIdea(hint.idea);
         setIdeaSec(hint.durationSec);
         setScriptNote({ ok: false, text: `${hint.message}${hint.durationSec ? ` Lo ajustaré a unos ${hint.durationSec} s.` : ''}` });
@@ -499,19 +478,8 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                 <div className="flex gap-2" role="radiogroup" aria-label="Cómo quieres empezar">
                   <button type="button" role="radio" aria-checked={inputMode === 'text'} className={card(inputMode === 'text')} onClick={() => setInputMode('text')}><span className="block font-medium">Tengo el texto</span></button>
                   <button type="button" role="radio" aria-checked={inputMode === 'idea'} className={card(inputMode === 'idea')} onClick={() => setInputMode('idea')}><span className="block font-medium">Solo tengo una idea</span></button>
-                  <button type="button" role="radio" aria-checked={inputMode === 'brief'} className={card(inputMode === 'brief')} onClick={() => {
-                    // Si las instrucciones ya se leyeron en otro modo, se recupera también lo que pedían.
-                    if (inputMode !== 'brief' && instructions.brief) { setPurpose(instructions.brief.purpose); if (instructions.brief.platform) setPlatform(instructions.brief.platform); }
-                    setInputMode('brief'); setScriptNote(null);
-                  }}><span className="block font-medium">Con instrucciones</span></button>
                 </div>
-                {inputMode === 'brief' ? (
-                  <>
-                    {scriptNote && <p role="status" className={`text-xs ${scriptNote.ok ? 'text-vf-ok' : 'text-vf-warn'}`}>{scriptNote.text}</p>}
-                    <BriefEditor value={instructions} getConfig={() => cfgRef.current} online={online} disabled={busy} purpose={purpose ?? undefined} onChange={setInstructions}
-                      onUnderstood={(b) => { setScriptNote(null); setPurpose(b.purpose); if (b.platform) setPlatform(b.platform); }} />
-                  </>
-                ) : inputMode === 'text' ? (
+                {inputMode === 'text' ? (
                   <>
                     <textarea id="vf-easy-text" aria-label="Tu texto" rows={6} maxLength={2400} value={text} onChange={(e) => { setText(e.target.value); setScriptNote(null); }}
                       placeholder="Escribe o pega lo que se va a decir. Una o varias frases cortas, por ejemplo un consejo, una historia o tu oferta."
@@ -534,43 +502,6 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                     {scriptNote && <p role="alert" className="text-xs text-vf-warn">{scriptNote.text}</p>}
                   </>
                 )}
-                {remixNote && (remixOverrides || sourceRemixAssetId) && (
-                  <div className="flex items-center justify-between gap-2 text-xs rounded-lg border border-vf-ok/30 bg-vf-ok/10 text-vf-ok px-2.5 py-1.5">
-                    <span>{remixNote}</span>
-                    <button type="button" className="underline cursor-pointer" onClick={() => { setRemixOverrides(null); setSourceRemixAssetId(null); setRemixNote(null); }}>Quitar vídeo/clips</button>
-                  </div>
-                )}
-                <details className="rounded-xl border border-white/10 bg-vf-card/60 p-2.5" open={Boolean(sourceRemixAssetId || remixOverrides)}>
-                  <summary className="cursor-pointer text-sm font-medium select-none">
-                    Opcional · Reutilizar clips de un vídeo base (disponible en ambos modos)
-                  </summary>
-                  <div className="mt-2">
-                    <EasyRemixCard
-                      gatewayConfig={cfgRef.current}
-                      platform={platform}
-                      initialScript={text}
-                      objective={current?.label || ''}
-                      sourceRemixAssetId={sourceRemixAssetId}
-                      useRemixClips={useRemixClips}
-                      onChangeUseRemix={setUseRemixClips}
-                      onPrepared={(info) => {
-                        setSourceRemixAssetId(info.sourceAssetId);
-                        setUseRemixClips(true);
-                        setRemixNote(`Vídeo listo (${info.fileName}): ${info.clipCount} fragmentos reales disponibles para que el equipo decida.`);
-                      }}
-                      onClear={() => {
-                        setSourceRemixAssetId(null);
-                        setRemixNote(null);
-                      }}
-                      onApplyAdvancedOverrides={(overrides, sceneTexts, note) => {
-                        setText(sceneTexts.join('\n'));
-                        setRemixOverrides(overrides);
-                        setRemixNote(note);
-                        setInputMode('text');
-                      }}
-                    />
-                  </div>
-                </details>
               </section>
 
               {inputMode === 'text' && (
@@ -711,7 +642,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                   <div className="h-2 rounded bg-white/10 overflow-hidden"><div className="h-full bg-vf-accent transition-all" style={{ width: `${Math.max(4, Math.round(job?.progress ?? 0))}%` }} /></div>
                   <p className="text-sm text-vf-subtle">Intento {run?.attempt ?? 1} de {run?.maxAttempts ?? 3} · {run?.strategy ?? 'preparando'} · {Math.round(job?.progress ?? 0)}%</p>
                   {job?.logs?.length ? <p className="text-xs text-vf-muted">{job.logs[job.logs.length - 1]}</p> : null}
-                  <p className="text-xs text-vf-faint">Suele tardar unos minutos, según cuántas escenas tenga. Puedes dejar esta pantalla abierta.</p>
+                  <p className="text-xs text-vf-faint">Suele tardar de uno a dos minutos. Puedes dejar esta pantalla abierta.</p>
                 </div>
               )}
             </section>
@@ -728,8 +659,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
               </div>
               <TeamReport
                 job={{ agents, agentsRun: run?.agentsRun, character: job?.result?.character, inspection: inspected.inspection, inspectionStatus: inspected.status }}
-                onFix={() => void fixWithInspector()} autoFix={prefs.autoFix} onAutoFixChange={(v) => updatePrefs({ autoFix: v })} fixBusy={fixBusy} fixNote={fixNote}
-                publishJobId={job?.status === 'completed' ? job.id : null} />
+                onFix={() => void fixWithInspector()} autoFix={prefs.autoFix} onAutoFixChange={(v) => updatePrefs({ autoFix: v })} fixBusy={fixBusy} fixNote={fixNote} />
               {job?.result?.sceneSources && job.result.sceneSources.length > 0 && (
                 <details className="rounded-lg border border-white/10 p-3 text-xs text-vf-subtle">
                   <summary className="cursor-pointer min-h-8 text-sm">De dónde salió cada escena</summary>
@@ -746,8 +676,7 @@ export function EasyCreatePanel({ onClose, standalone = false, embedded = false,
                   <ul className="mt-2 space-y-1 list-disc pl-4">{run.upgrades.map((u) => <li key={u}>{u}</li>)}</ul>
                 </details>
               )}
-              {reqRef.current?.briefScenes && <button type="button" className={btn} onClick={reset}>✏️ Cambiar las escenas y rehacerlo</button>}
-              {editTexts.length > 0 && !reqRef.current?.briefScenes && (
+              {editTexts.length > 0 && (
                 <details className="rounded-lg border border-white/10 p-3 text-sm" aria-label="Retocar este vídeo">
                   <summary className="cursor-pointer min-h-8 font-medium">✏️ Retocar este vídeo</summary>
                   <div className="mt-3 space-y-3">

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 // Prompts, cuaderno, lector de zip y acabado de clips de la ruta generativa. Los clips de prueba son FALSOS (mandelbrot de FFmpeg):
 // esto prueba la plomería, no que ningún modelo genere vídeo.
 import test from 'node:test';

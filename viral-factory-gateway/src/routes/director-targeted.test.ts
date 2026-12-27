@@ -195,33 +195,3 @@ test('reintento dirigido emite stage fix (Inspector) y el paso de las correccion
   assert.ok(ev.some((e) => e.agent === 'inspector' && e.state === 'handoff' && e.to === 'director'));
   await t.app.close();
 });
-
-test('si solo falló el montaje se repite una vez con la misma calidad; un segundo fallo sí baja de ruta', async () => {
-  setAgentLlmForTests(fakeLlm().llm);
-  const t = await setup();
-  await t.post('/v1/director/produce', INPUT);
-  const broken = { licenseId: 'L1', status: 'failed', error: 'Exportación: tiempo de espera agotado.', result: {} };
-  t.store.job1 = { ...broken };
-  const a = await t.post('/v1/director/retry', { jobId: 'job1' });
-  assert.equal(a.status, 200, JSON.stringify(a.json));
-  assert.equal(a.json.attempt, 1);
-  assert.deepEqual(t.sent[1].sceneMedia, t.sent[0].sceneMedia);
-  t.store.job2 = { ...broken };
-  const b = await t.post('/v1/director/retry', { jobId: 'job2' });
-  assert.equal(b.json.attempt, 2);
-  await t.app.close();
-});
-
-test('sin el acabado para redes, el Director pide revisar las escenas en los dos formatos; con él, manda el acabado', async () => {
-  setAgentLlmForTests(fakeLlm().llm);
-  const t = await setup();
-  await t.post('/v1/director/produce', { ...INPUT, platform: 'horizontal' });
-  await t.post('/v1/director/produce', { ...INPUT, platform: 'vertical', finishPreset: 'social_pro' });
-  await t.post('/v1/director/produce', { ...INPUT, platform: 'vertical' });
-  assert.equal(t.sent[0].sceneReview, true);
-  assert.equal(t.sent[0].finishPreset, undefined);
-  assert.equal(t.sent[1].finishPreset, 'social_pro');
-  assert.equal(t.sent[1].sceneReview, undefined);
-  assert.equal(t.sent[2].sceneReview, true);
-  await t.app.close();
-});

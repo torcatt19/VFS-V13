@@ -29,10 +29,6 @@
   "exclude": [
     "dist",
     "**/backups/**",
-    "tools",
-    "vendor",
-    "vfs_stickman_repo",
-    "patch_approved_2026-12-16",
-    "Claude outputs"
+    "tools"
   ]
 }

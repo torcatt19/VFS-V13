@@ -37,7 +37,6 @@ public/assets/aistudio/
 *.zip
 *.exe
 *.mp4
-!public/ayuda/*.mp4
 backups/
 logs/
 Claude outputs/

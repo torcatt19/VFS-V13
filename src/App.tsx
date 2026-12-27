@@ -23,6 +23,7 @@ import {
   loadGatewayConfig,
   normalizeLicenseToken,
   pollRenderJob,
+  produceAutoM4,
   fetchProducedScenes,
   saveGatewayConfig,
   searchMediaM3,
@@ -65,13 +66,9 @@ import {
 } from './studio/validators.ts';
 import { useRadarV9 } from './hooks/useRadarV9.ts';
 import { ControlRoom } from './components/agents/ControlRoom.tsx';
-import { directorProduce, directorRetry, directorScript, inspectJob, instructionsHint, interpretBrief } from './studio/enginesClient.ts';
-import { applyBrief, type VideoBrief } from './studio/videoBrief.ts';
-import { ideaWithTone, purposeForCategory, teamRequest, type DirectorBriefDraft } from './studio/directorMode.ts';
-import { readCharacterSelection, toRequestCharacter } from './studio/characterSelection.ts';
-import type { TeamRunView } from './components/center/TeamResult.tsx';
+import { directorRetry, inspectJob } from './studio/enginesClient.ts';
 import { loadSharedCreatePrefs } from './studio/sharedCreatePrefs.ts';
-import { radarFormulasEnabled, skeletonFromReference, withFormulaBlock } from './studio/radarV9Client.ts';
+import { skeletonFromReference, withFormulaBlock } from './studio/radarV9Client.ts';
 
 const INITIAL_ENGINE_STATUS: EngineStatusMap = {
   online: false,
@@ -171,9 +168,6 @@ export default function App() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
   const [popupModalOpen, setPopupModalOpen] = useState(false);
-  const [teamRun, setTeamRun] = useState<TeamRunView | null>(null);
-  // En pantallas normales el copiloto empieza plegado: con cuatro columnas no cabía la vista previa.
-  const [copilotOpen, setCopilotOpen] = useState(() => window.innerWidth >= 1600);
   const [stockQueryOverride, setStockQueryOverride] = useState<string | undefined>(undefined);
   const [syncedRadarUrl, setSyncedRadarUrl] = useState<string | undefined>(undefined);
 
@@ -607,7 +601,7 @@ export default function App() {
   }
 
   /** Sigue un vídeo hecho por el equipo de agentes: si falla, prueba la ruta de respaldo; al terminar, el Inspector lo revisa y corrige una vez. */
-  async function followTeamProduction(firstJobId: string, firstAttempt: number): Promise<{ jobId: string; note: string; inspection?: TeamRunView['inspection'] }> {
+  async function followTeamProduction(firstJobId: string, firstAttempt: number): Promise<{ jobId: string; note: string }> {
     let jobId = firstJobId;
     let attempt = firstAttempt;
     for (;;) {
@@ -625,90 +619,91 @@ export default function App() {
     const report = await inspectJob(gatewayConfig, jobId).catch(() => null);
     if (!report) return { jobId, note: 'El Inspector no estaba disponible.' };
     const fixable = !report.passed && report.issues.some((i) => i.fix !== 'none');
-    if (!fixable || !loadSharedCreatePrefs().autoFix) return { jobId, inspection: report, note: report.passed ? 'El Inspector lo dio por bueno.' : 'El Inspector encontró avisos: están en el informe.' };
+    if (!fixable || !loadSharedCreatePrefs().autoFix) return { jobId, note: report.passed ? 'El Inspector lo dio por bueno.' : 'El Inspector encontró avisos: míralos en la Sala de control.' };
     try {
       const fixed = await directorRetry(gatewayConfig, jobId, undefined, attempt);
       await pollExportToFinalUrl(fixed.jobId);
-      const second = await inspectJob(gatewayConfig, fixed.jobId).catch(() => undefined);
-      return { jobId: fixed.jobId, inspection: second, note: 'El Inspector corrigió las escenas con problemas.' };
+      return { jobId: fixed.jobId, note: 'El Inspector corrigió las escenas con problemas.' };
     } catch {
       await pollExportToFinalUrl(jobId); // la corrección no salió: se queda el vídeo que ya estaba terminado
-      return { jobId, inspection: report, note: 'El Inspector no pudo corregirlo: te queda la primera versión.' };
+      return { jobId, note: 'El Inspector no pudo corregirlo: te queda la primera versión.' };
     }
   }
 
-  async function handleWriteScript(idea: string): Promise<string | null> {
-    setBusyAction('script');
-    try {
-      const r = await directorScript(gatewayConfig, ideaWithTone(idea, project), purposeForCategory(project.category), project.targetDurationSec || 55, { useRadarFormulas: radarFormulasEnabled() });
-      showNotice(r.source === 'ia' ? 'Guion escrito. Revísalo y pulsa «Crear vídeo».' : 'No hay IA de texto ahora mismo: te dejo una plantilla para completar.', r.source === 'ia' ? 'info' : 'error');
-      return r.text;
-    } catch (err) {
-      showNotice(`No se pudo escribir el guion: ${err instanceof Error ? err.message : 'sin conexión'}`, 'error');
-      return null;
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  /** «Crear vídeo»: el mismo equipo y la misma ruta que el Modo fácil, con los ajustes de este proyecto. */
-  async function handleCreateWithTeam(draft: DirectorBriefDraft) {
+  async function handleProduceAutoVideo() {
     setBusyAction('produce_auto');
     setActiveStep(5);
-    setTeamRun(null);
-    const progress = (percent: number, statusText: string, jobId?: string) => setExportProgress({ active: true, percent, statusText, jobId });
-    const writeFrom = async (idea: string, sec?: number): Promise<string> => {
-      progress(5, 'Escribiendo el guion…');
-      const r = await directorScript(gatewayConfig, ideaWithTone(idea, project), purposeForCategory(project.category), sec || project.targetDurationSec || 55, { useRadarFormulas: radarFormulasEnabled() });
-      if (r.source !== 'ia') throw new Error('Ahora mismo no hay ninguna IA de texto disponible para escribir el guion. Pega tu propio texto en «Tengo el guion».');
-      return r.text;
-    };
-    const ask = (script: string, brief?: VideoBrief) => {
-      const prefs = loadSharedCreatePrefs();
-      const req = teamRequest(project, script, { useAgents: prefs.useAgents, socialFinish: prefs.socialFinish, character: toRequestCharacter(readCharacterSelection()) }, {
-        ctas: [...CATEGORY_PRESETS.map((c) => c.defaultCta), 'Guarda este flujo para tu próximo video.'],
-        handles: ['@creadorstudio'],
-      });
-      return directorProduce(gatewayConfig, brief ? { ...applyBrief(req, brief), purpose: brief.purpose } : req);
-    };
+    setExportProgress({
+      active: true,
+      percent: 12,
+      statusText: 'Orquestando M2 (guion) → M3 (B-roll) → Voz TTS → FFmpeg 9.1...',
+    });
     try {
-      const brief = draft.kind === 'brief' ? draft.brief : undefined;
-      let title = brief?.title;
-      let script = draft.kind === 'idea' ? await writeFrom(draft.text) : draft.text;
-      progress(10, 'El equipo está planificando las escenas…');
-      const run = await ask(script, brief).catch(async (err) => {
-        // Se pegaron órdenes («hazme un vídeo sobre…») en lugar del texto a decir: se siguen; si no se pueden separar, se escribe el guion a partir de ellas.
-        const hint = instructionsHint(err);
-        if (!hint) throw err;
-        const read = draft.kind === 'script' ? await interpretBrief(gatewayConfig, draft.text, purposeForCategory(project.category)).catch(() => null) : null;
-        if (read) { title = read.title; return ask(script, read); }
-        script = await writeFrom(hint.idea || draft.text, hint.durationSec);
-        return ask(script);
-      });
-      progress(15, 'El equipo está produciendo tu vídeo…', run.jobId);
-      setTeamRun({ jobId: run.jobId, agents: run.agents, agentsRun: run.agentsRun });
-      const done = await followTeamProduction(run.jobId, run.attempt);
-      setTeamRun({ jobId: done.jobId, agents: run.agents, agentsRun: run.agentsRun, inspection: done.inspection });
-      // El vídeo ya está: si no se pueden traer sus escenas al editor, no es un fallo de producción.
-      const tl = await fetchProducedScenes(gatewayConfig, done.jobId).catch(() => null);
-      if (tl?.scenes.length) {
-        setProject((prev) => ({
-          ...prev,
-          title: title || script.trim().split(/[.!?…\n]/)[0].trim().slice(0, 80) || prev.title,
-          scriptSource: 'm2',
-          scenes: tl.scenes,
-          audio: tl.voiceAudioUrl
-            ? { ...prev.audio, voiceAudioUrl: tl.voiceAudioUrl, voicePreviewUrl: tl.voiceAudioUrl.startsWith('http') ? tl.voiceAudioUrl : `${gatewayConfig.baseUrl}${tl.voiceAudioUrl}`, voiceDurationSec: tl.totalDurationSec, voiceWords: undefined }
-            : prev.audio,
-        }));
-        setActiveSceneId(tl.scenes[0].id);
+      const produced = await produceAutoM4(gatewayConfig, projectWithRadarFormulas(project));
+      if (produced.byAgents) {
+        setExportProgress({ active: true, jobId: produced.jobId, percent: 15, statusText: 'El equipo de agentes está produciendo tu vídeo…' });
+        const done = await followTeamProduction(produced.jobId, produced.byAgents.attempt);
+        // El vídeo ya está: si no se pueden traer sus escenas al editor, no es un fallo de producción.
+        const tl = await fetchProducedScenes(gatewayConfig, done.jobId).catch(() => null);
+        if (tl?.scenes.length) {
+          setProject((prev) => ({
+            ...prev,
+            title: produced.conceptTitle || prev.title,
+            ctaScreenText: produced.ctaScreenText || prev.ctaScreenText,
+            scriptSource: 'm2',
+            scenes: tl.scenes,
+            audio: tl.voiceAudioUrl
+              ? { ...prev.audio, voiceAudioUrl: tl.voiceAudioUrl, voicePreviewUrl: tl.voiceAudioUrl.startsWith('http') ? tl.voiceAudioUrl : `${gatewayConfig.baseUrl}${tl.voiceAudioUrl}`, voiceDurationSec: tl.totalDurationSec }
+              : prev.audio,
+          }));
+          setActiveSceneId(tl.scenes[0].id);
+          setCurrentTimeSec(0);
+        }
+        showNotice(`Vídeo listo, hecho por el equipo de agentes. ${done.note}`);
+        return;
+      }
+      const previewVoiceUrl = produced.voiceAudioUrl
+        ? produced.voiceAudioUrl.startsWith('http')
+          ? produced.voiceAudioUrl
+          : `${gatewayConfig.baseUrl}${produced.voiceAudioUrl}`
+        : undefined;
+      setProject((prev) => ({
+        ...prev,
+        title: produced.conceptTitle || prev.title,
+        ctaScreenText: produced.ctaScreenText || prev.ctaScreenText,
+        scriptSource: 'm2',
+        scenes: produced.scenes,
+        audio: {
+          ...prev.audio,
+          voiceProvider: produced.voiceProvider,
+          voiceAudioUrl: produced.voiceAudioUrl,
+          voicePreviewUrl: previewVoiceUrl || prev.audio.voicePreviewUrl,
+          voiceDurationSec: produced.voiceTotalDurationSec,
+        },
+      }));
+      if (produced.scenes[0]) {
+        setActiveSceneId(produced.scenes[0].id);
         setCurrentTimeSec(0);
       }
-      showNotice(`Vídeo listo. ${done.note}`);
+      setExportProgress({
+        active: true,
+        jobId: produced.jobId,
+        percent: 55,
+        statusText: `Ensamblando ${produced.scenes.length} escenas (${produced.voiceTotalDurationSec.toFixed(1)}s) en FFmpeg Local...`,
+      });
+      await pollExportToFinalUrl(produced.jobId, produced.downloadUrl);
+      showNotice(
+        `Video completo listo (${produced.scenes.length} escenas · ${produced.aiProvider} + ${produced.voiceProvider}).`
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sin conexión';
-      setExportProgress({ active: false, percent: 0, statusText: 'No se pudo crear el vídeo', error: msg });
-      showNotice(`No se pudo crear el vídeo: ${msg}`, 'error');
+      setExportProgress({
+        active: false,
+        percent: 0,
+        statusText: 'Error en producción automática',
+        error: msg,
+      });
+      showNotice(`No se pudo producir el video automático: ${msg}`, 'error');
     } finally {
       setBusyAction(null);
     }
@@ -1115,7 +1110,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-full overflow-hidden text-vf-text flex flex-col">
+    <div className="h-screen w-screen overflow-hidden text-vf-text flex flex-col">
       <TopBar
         projects={projects}
         activeProjectId={project.id}
@@ -1279,9 +1274,7 @@ export default function App() {
           onSelectScene={selectSceneAndSeek}
           onRunRadar={handleRunRadar}
           onGenerateConceptPipeline={handleGenerateConceptPipeline}
-          teamRun={teamRun}
-          onWriteScript={handleWriteScript}
-          onCreateWithTeam={handleCreateWithTeam}
+          onProduceAutoVideo={handleProduceAutoVideo}
           onGenerateSceneFal={(scene) => handleGenerateFalVisual(scene.visualPrompt)}
           onOpenSceneVideoGen={() => setActiveMediaTab('video_ai')}
           onSearchSceneSmartStock={(scene) => {
@@ -1293,11 +1286,8 @@ export default function App() {
           onCancelExport={handleCancelJob}
         />
 
-        {!copilotOpen ? (
-          <button type="button" onClick={() => setCopilotOpen(true)} title="Abrir el copiloto de edición" className="w-8 shrink-0 bg-vf-panel border-l border-white/[0.08] text-vf-xs text-vf-subtle hover:text-white hover:bg-vf-raised cursor-pointer [writing-mode:vertical-rl]">Copiloto de edición</button>
-        ) : (
+        {(
           <RightCopilotPanel
-            onClose={() => setCopilotOpen(false)}
             messages={copilotMessages}
             busy={busyAction !== null}
             onQuickAction={handleCopilotQuickAction}

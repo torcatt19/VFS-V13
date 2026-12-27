@@ -69,14 +69,14 @@ export function RadarV9LibraryPanel({ onUpdateProject, onStepChange }: Props) {
         <div className="space-y-1 text-vf-2xs text-vf-muted">
           {(scan.topOutliers || []).length > 0 && (
             <p>
-              <span className="font-semibold text-vf-subtle">Rinden por encima de lo normal: </span>
-              {(scan.topOutliers || []).slice(0, 4).map((o) => (o.ratio ? `${o.author} ×${o.ratio}` : `${o.author} (${o.outlierScore})`)).join(' · ')}
+              <span className="font-semibold text-vf-subtle">Top outliers: </span>
+              {(scan.topOutliers || []).slice(0, 4).map((o) => `${o.author} (${o.outlierScore})`).join(' · ')}
             </p>
           )}
           {(scan.trendingAudios || []).length > 0 && (
             <p>
               <span className="font-semibold text-vf-subtle">Audios tendencia: </span>
-              {(scan.trendingAudios || []).slice(0, 4).map((a) => `${a.label} · ${a.count}`).join(' · ')} <span className="text-vf-faint">(añádelos desde la app al publicar)</span>
+              {(scan.trendingAudios || []).slice(0, 4).map((a) => `${a.label} ×${a.count}`).join(' · ')}
             </p>
           )}
           {(scan.hashtags || []).length > 0 && (
@@ -113,14 +113,11 @@ export function RadarV9LibraryPanel({ onUpdateProject, onStepChange }: Props) {
                   {c.platform} · {fmtSec(c.durationSec)}
                   {c.dna ? ` · ~${c.dna.cutPaceSec}s/corte` : ' · sin ADN'}
                   {c.dna?.transcript ? ' · transcrito' : ''}
-                  {c.outlierRatio ? ` · ×${c.outlierRatio} lo normal` : c.views ? ` · ${c.views.toLocaleString('es-ES')} vistas` : ''}
-                  {c.dataSource === 'red' ? ' · datos reales' : ''}
                 </span>
               </label>
               {c.dna && (
                 <p className="text-vf-2xs text-vf-muted mt-0.5">
                   {c.dna.hookType} · {c.dna.structure}
-                  {c.hashtags?.length ? ` · ${c.hashtags.slice(0, 4).join(' ')}` : ''}
                 </p>
               )}
             </div>

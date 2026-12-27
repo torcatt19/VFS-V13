@@ -10,7 +10,7 @@ export const IDEA_LIMITS = { min: 8, max: 300 } as const;
 const GUIDE: Record<PurposeId, { goal: string; rules: string; sentences: string; cta: string }> = {
   viral: {
     goal: 'un vídeo corto y viral para redes (TikTok/Reels/Shorts)',
-    rules: 'Empieza en la primera frase con un gancho visual o pregunta directa que despierte curiosidad inmediata. Desarrolla 3 o 4 situaciones concretas y fáciles de imaginar en cámara. Cierra con un giro o remate memorable, y que la última frase deje una pregunta o una duda que den ganas de comentar o de enviárselo a alguien (sin «sígueme» ni «dale like»).',
+    rules: 'Empieza en la primera frase con un gancho visual o pregunta directa que despierte curiosidad inmediata. Desarrolla 3 o 4 situaciones concretas y fáciles de imaginar en cámara. Cierra con un giro o remate memorable.',
     sentences: '5 a 7',
     cta: '¿Tú qué harías? Sígueme para más',
   },
@@ -28,7 +28,7 @@ const GUIDE: Record<PurposeId, { goal: string; rules: string; sentences: string;
   },
   historia: {
     goal: 'una microhistoria narrativa entretenida y visual',
-    rules: 'Cuenta una historia con inicio inmediato en medio de la acción, un protagonista con un objetivo claro, obstáculos físicos concretos (qué ve, qué hace, qué peligro enfrenta), un giro y un desenlace cerrado, con un último detalle inquietante o una pregunta que den ganas de comentar (sin «sígueme» ni «dale like»). PROHIBIDO usar tono motivacional de autoayuda o clichés vacíos como "no me rindo", "cada minuto es una batalla" o "la hora de la verdad".',
+    rules: 'Cuenta una historia con inicio inmediato en medio de la acción, un protagonista con un objetivo claro, obstáculos físicos concretos (qué ve, qué hace, qué peligro enfrenta), un giro y un desenlace cerrado. PROHIBIDO usar tono motivacional de autoayuda o clichés vacíos como "no me rindo", "cada minuto es una batalla" o "la hora de la verdad".',
     sentences: '6 a 8',
     cta: '¿Sobrevivirías 24 horas así?',
   },

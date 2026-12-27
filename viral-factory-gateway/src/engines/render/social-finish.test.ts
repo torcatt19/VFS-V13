@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { loudnessCorrection, runLocalFfmpegRender, LOCAL_UPLOAD_DIR, buildLocalFfmpegArgs, buildViralAssSubtitles, planSocialShots, chooseFraming } from './ffmpeg-local.js';
+import { loudnessCorrection, runLocalFfmpegRender, LOCAL_UPLOAD_DIR, buildLocalFfmpegArgs, buildViralAssSubtitles, planSocialShots } from './ffmpeg-local.js';
 import { subtitleBandFor } from './character-layer.js';
 
 const P = 'social_pro' as const;
@@ -123,9 +123,9 @@ test('subtitulos social_pro: alineacion 2, MarginV ~30 % del alto, margen derech
   assert.ok(Number(h[20]) >= 0.12 * 1920);
 });
 
-test('subtitulos sin preset en vertical: grandes y de 3 palabras; el CTA como siempre', () => {
+test('subtitulos sin preset: idénticos a los de siempre', () => {
   const ass = assFor();
-  assert.match(ass, /Style: Main,Arial,84,.*,2,56,56,290,1/);
+  assert.match(ass, /Style: Main,Arial,76,.*,2,56,56,290,1/);
   assert.match(ass, /Style: CTA,.*,2,60,60,135,1/);
   assert.equal(assFor(undefined), assFor());
 });
@@ -134,7 +134,7 @@ test('audio social_pro: voz a -14 LUFS / TP -1, cama de música más baja (-6 dB
   const g = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), finishPreset: P }));
   assert.match(g, /loudnorm=I=-14:TP=-1:LRA=11/);
   assert.ok(!/loudnorm=I=-16:TP=-1\.5/.test(g));
-  assert.match(g, /loudnorm=I=-30\.0:TP=-3:LRA=7/, 'cama -24 (vertical) + (-6)');
+  assert.match(g, /loudnorm=I=-32\.0:TP=-3:LRA=7/, 'cama -26 + (-6)');
   assert.match(g, /loudnorm=I=-14:TP=-1:LRA=11,aformat=[^,\[]+,alimiter=limit=0\.89,afade=t=in/, 'normalizacion final de la mezcla completa');
   assert.match(g, /afade=t=in:st=0:d=0\.3/);
   assert.match(g, /afade=t=out:st=5\.40:d=0\.6\[aout\]/);
@@ -142,17 +142,16 @@ test('audio social_pro: voz a -14 LUFS / TP -1, cama de música más baja (-6 dB
   const ov = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), finishPreset: P, audioMix: { loudnessTarget: -16, musicDuckDb: 0 } }));
   assert.match(ov, /loudnorm=I=-16:TP=-1:LRA=11,aformat/, 'la voz usa su objetivo');
   assert.match(ov, /loudnorm=I=-14:TP=-1:LRA=11,aformat=[^,\[]+,alimiter=limit=0\.89/);
-  assert.match(ov, /loudnorm=I=-30\.0:TP=-3:LRA=7/, 'ducking efectivo <= -6 aunque la peticion diga 0');
+  assert.match(ov, /loudnorm=I=-32\.0:TP=-3:LRA=7/, 'ducking efectivo <= -6 aunque la peticion diga 0');
   const deeper = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), finishPreset: P, audioMix: { loudnessTarget: -16, musicDuckDb: -10 } }));
-  assert.match(deeper, /loudnorm=I=-34\.0:TP=-3:LRA=7/, 'un ducking mas fuerte se respeta');
+  assert.match(deeper, /loudnorm=I=-36\.0:TP=-3:LRA=7/, 'un ducking mas fuerte se respeta');
   // solo voz (un unico canal) tambien lleva fundidos
   const solo = graphOf(buildLocalFfmpegArgs({ ...base([3, 3]), audioMusicPath: undefined, finishPreset: P }));
   assert.match(solo, /atrim=0:6\.00,loudnorm=I=-14:TP=-1:LRA=11,aformat=[^,\[]+,alimiter=limit=0\.89,afade=t=in:st=0:d=0\.3,afade=t=out:st=5\.40:d=0\.6\[aout\]/);
-  // sin preset en vertical: la voz como siempre, el programa a -14 de plataforma y sin fundidos
+  // sin preset: ni -14 ni fundidos
   const old = graphOf(buildLocalFfmpegArgs(base([3, 3])));
   assert.match(old, /loudnorm=I=-16:TP=-1\.5:LRA=11/);
-  assert.match(old, /loudnorm=I=-14:TP=-1:LRA=11/);
-  assert.ok(!/afade/.test(old));
+  assert.ok(!/afade/.test(old) && !/I=-14/.test(old) && !/limit=0\.89/.test(old));
 });
 
 test('subtitleBandFor con preset: banda 60-72 % para que el personaje no tape la zona de subtitulos', () => {
@@ -234,7 +233,7 @@ test('corrección de sonoridad: usa el resumen de ebur128, ignora el silencio y 
   assert.equal(loudnessCorrection('sin medida'), undefined);
 });
 
-test('subtitulos: una linea nunca une el final de una frase con el principio de la siguiente', () => {
+test('subtitulos social_pro: una linea nunca une el final de una frase con el principio de la siguiente', () => {
   const said = 'no te despierta como crees tu cuerpo ya produce cortisol dos comas bien'.split(' ');
   const voiceWords = said.map((w, i) => ({ w, start: i * 0.4, end: i * 0.4 + 0.35 }));
   const scenes = [{ durationSec: 2, narration: '¿No te despierta como crees?' }, { durationSec: 3, narration: 'Tu cuerpo ya produce cortisol. 2 comas, bien.' }];
@@ -243,9 +242,7 @@ test('subtitulos: una linea nunca une el final de una frase con el principio de 
   const lines = linesOf('social_pro');
   assert.ok(lines.every((l) => !/crees tu|cortisol dos/.test(l)), lines.join(' | '));
   assert.equal(lines.join(' '), said.join(' '), 'no se pierde ninguna palabra');
-  const plain = linesOf();
-  assert.ok(plain.every((l) => !/crees tu|cortisol dos/.test(l)), `sin preset tampoco: ${plain.join(' | ')}`);
-  assert.equal(plain.join(' '), said.join(' '), 'sin preset tampoco se pierde ninguna palabra');
+  assert.ok(linesOf().some((l) => /crees tu/.test(l)), 'sin preset, como siempre');
 });
 
 test('FFmpeg real: el render completo sale a -14 LUFS (±0.7), con vídeo intacto y sin restos .tmp', async (t) => {
@@ -325,20 +322,4 @@ test('subtitulos social_pro: nunca hay dos líneas a la vez, aunque la voz dé p
   const rows = ass.split('\n').filter((l) => l.startsWith('Dialogue: 0,')).map((l) => l.split(',')).map((p) => [sec(p[1]), sec(p[2])]);
   assert.equal(rows.length, voiceWords.length, 'no se pierde ninguna palabra');
   rows.forEach(([start, end], i) => { assert.ok(end > start); if (i) assert.ok(start >= rows[i - 1][1] - 1e-9, `${i}: ${JSON.stringify(rows.slice(i - 1, i + 1))}`); });
-});
-
-test('vertical sin acabado: subtítulos de 3 palabras, grandes y sin caja; horizontal como siempre', () => {
-  const scenes = [{ durationSec: 6, narration: 'Imagina estar acostado en una cama de hospital y escuchar a los médicos' }];
-  const v = buildViralAssSubtitles({ width: 1080, height: 1920, subtitleStyle: 'cinema', scenes });
-  const style = v.split('\n').find((l) => l.startsWith('Style: Main'))!.split(',');
-  assert.ok(Number(style[2]) >= 84, style.join(','));
-  assert.equal(style[7], '-1');
-  assert.equal(style[15], '1', 'sin caja (BorderStyle 1)');
-  for (const l of v.split('\n').filter((x) => x.startsWith('Dialogue: 0'))) assert.ok(l.replace(/\{[^}]*\}/g, '').split(',').slice(9).join(',').trim().split(/\s+/).length <= 3, l);
-  const h = buildViralAssSubtitles({ width: 1920, height: 1080, subtitleStyle: 'cinema', scenes });
-  assert.match(h, /Style: Main,Arial,44,.*,3,10,0,/);
-});
-
-test('vertical sin acabado: llena la pantalla con un clip horizontal, sin bandas borrosas', () => {
-  assert.equal(chooseFraming(1920, 1080, 1080, 1920, 'video', false, 'social_pro'), 'cover_pan');
 });

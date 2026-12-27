@@ -14,9 +14,6 @@ import { StepScriptPanel } from './center/StepScriptPanel.tsx';
 import { StepVisualsPanel } from './center/StepVisualsPanel.tsx';
 import { StepVoiceBrandPanel } from './center/StepVoiceBrandPanel.tsx';
 import { VideoPreviewStage } from './center/VideoPreviewStage.tsx';
-import { useGatewayMediaUrl } from './GatewayMedia.tsx';
-import type { TeamRunView } from './center/TeamResult.tsx';
-import type { DirectorBriefDraft } from '../studio/directorMode.ts';
 
 export interface VoiceOption {
   id: string;
@@ -54,9 +51,7 @@ interface CenterPlayerProps {
   onSelectScene: (sceneId: string) => void;
   onRunRadar: (url: string) => Promise<void>;
   onGenerateConceptPipeline: (advanceToStep2?: boolean) => Promise<void>;
-  teamRun?: TeamRunView | null;
-  onWriteScript: (idea: string) => Promise<string | null>;
-  onCreateWithTeam: (draft: DirectorBriefDraft) => Promise<void>;
+  onProduceAutoVideo?: () => Promise<void>;
   onGenerateSceneFal: (scene: StudioScene) => Promise<void>;
   onOpenSceneVideoGen: (scene: StudioScene) => void;
   onSearchSceneSmartStock: (scene: StudioScene) => void;
@@ -67,10 +62,10 @@ interface CenterPlayerProps {
 
 const STEP_TITLES: Record<StudioStep, string> = {
   1: 'Radar y ADN Viral (M1)',
-  2: 'Crear vídeo y guion',
+  2: 'Concepto y Guion IA (M2)',
   3: 'Escenas, Video IA y Visuales',
   4: 'Voz TTS, Subtítulos y Marca',
-  5: 'Resultado y exportación',
+  5: 'Exportación Dual (Máx. 5 min)',
 };
 
 export function CenterPlayer({
@@ -96,9 +91,7 @@ export function CenterPlayer({
   onSelectScene,
   onRunRadar,
   onGenerateConceptPipeline,
-  teamRun,
-  onWriteScript,
-  onCreateWithTeam,
+  onProduceAutoVideo,
   onGenerateSceneFal,
   onOpenSceneVideoGen,
   onSearchSceneSmartStock,
@@ -107,7 +100,6 @@ export function CenterPlayer({
   onCancelExport,
 }: CenterPlayerProps) {
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
-  const voiceSrc = useGatewayMediaUrl(project.audio.voicePreviewUrl).src;
   const hasRealVoice = Boolean(project.audio.voiceAudioUrl || project.audio.voicePreviewUrl);
 
   // Sync live HTML5 <audio> playback for synthesized M4 TTS voiceover
@@ -126,7 +118,7 @@ export function CenterPlayer({
     } else {
       el.pause();
     }
-  }, [isPlaying, voiceSrc, project.audio.voicePreviewUrl, project.audio.voiceVolume]);
+  }, [isPlaying, project.audio.voicePreviewUrl, project.audio.voiceVolume]);
 
   // Keep audio playhead aligned when scrubbing while paused
   useEffect(() => {
@@ -139,8 +131,8 @@ export function CenterPlayer({
 
   return (
     <section className="flex-1 min-w-0 bg-vf-bg flex flex-col lg:flex-row min-h-0 overflow-hidden">
-      {voiceSrc && (
-        <audio ref={voiceAudioRef} src={voiceSrc} preload="auto" />
+      {project.audio.voicePreviewUrl && (
+        <audio ref={voiceAudioRef} src={project.audio.voicePreviewUrl} preload="auto" />
       )}
 
       <VideoPreviewStage
@@ -187,8 +179,7 @@ export function CenterPlayer({
           </div>
         </div>
 
-        {/* Al cambiar de paso, empezar a crear o terminar, el panel vuelve arriba: ahí está lo que importa. */}
-        <div key={`${activeStep}-${exportProgress.active}-${exportProgress.downloadUrl ?? ''}`} className="flex-1 overflow-y-auto p-3.5 space-y-3.5 min-h-0">
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 min-h-0">
           {activeStep === 1 && (
             <StepRadarPanel
               project={project}
@@ -213,9 +204,7 @@ export function CenterPlayer({
               onUpdateScene={onUpdateScene}
               onSelectScene={onSelectScene}
               onGenerateConceptPipeline={onGenerateConceptPipeline}
-              onAspectChange={onAspectChange}
-              onWriteScript={onWriteScript}
-              onCreateWithTeam={onCreateWithTeam}
+              onProduceAutoVideo={onProduceAutoVideo}
             />
           )}
 
@@ -252,7 +241,6 @@ export function CenterPlayer({
               engineStatus={engineStatus}
               hasRealVoice={hasRealVoice}
               exportProgress={exportProgress}
-              teamRun={teamRun}
               onUpdateProject={onUpdateProject}
               onStartExport={onStartExport}
               onCancelExport={onCancelExport}

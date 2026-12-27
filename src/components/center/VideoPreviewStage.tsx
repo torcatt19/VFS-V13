@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import { AlertTriangle, Pause, Play } from 'lucide-react';
-import { useGatewayMediaUrl } from '../GatewayMedia.tsx';
 import type {
   AspectRatio,
   MotionPreset,
@@ -146,9 +144,6 @@ export function VideoPreviewStage({
   onTogglePlay,
   onAspectChange,
 }: VideoPreviewStageProps) {
-  const media = useGatewayMediaUrl(activeScene?.mediaUrl);
-  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
-  const mediaError = media.error || (media.src && brokenSrc === media.src ? 'No se pudo abrir el recurso de esta escena. Cámbialo en Visuales o Stock.' : null);
   const watermarkCheck = sanitizeWatermarkHandle(project.watermark.handle);
   const durationRatio = Math.min(100, (validation.totalDurationSec / MAX_EXPORT_DURATION_SEC) * 100);
   const isOverDuration = validation.totalDurationSec > MAX_EXPORT_DURATION_SEC;
@@ -163,7 +158,7 @@ export function VideoPreviewStage({
           : 'top-3 right-3';
 
   return (
-    <div className="flex-1 min-w-[230px] flex flex-col items-center justify-between p-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] min-h-0">
+    <div className="flex-1 min-w-0 flex flex-col items-center justify-between p-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] min-h-0">
       {/* Stage Header Controls */}
       <div className="w-full flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1 bg-vf-panel p-0.5 rounded-md border border-white/[0.08]">
@@ -210,14 +205,11 @@ export function VideoPreviewStage({
               : 'w-full max-w-[460px] aspect-[16/9]'
           }`}
         >
-          {activeScene && activeScene.mediaUrl && (media.loading || mediaError) ? (
-            <div role="status" className="w-full h-full flex items-center justify-center p-4 text-center bg-vf-panel text-vf-xs text-vf-muted">{mediaError || 'Cargando la escena…'}</div>
-          ) : activeScene && activeScene.mediaUrl ? (
+          {activeScene && activeScene.mediaUrl ? (
             activeScene.mediaKind === 'video' ? (
               <video
                 key={activeScene.id + activeScene.mediaUrl}
-                src={media.src}
-                onError={() => setBrokenSrc(media.src ?? null)}
+                src={activeScene.mediaUrl}
                 muted
                 loop
                 autoPlay={isPlaying}
@@ -227,8 +219,7 @@ export function VideoPreviewStage({
             ) : (
               <img
                 key={`${activeScene.id}-${isPlaying ? 'play' : 'pause'}`}
-                src={media.src}
-                onError={() => setBrokenSrc(media.src ?? null)}
+                src={activeScene.mediaUrl}
                 alt={activeScene.title}
                 className={`w-full h-full object-cover ${getMotionClass(activeScene.motion, isPlaying)}`}
               />

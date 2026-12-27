@@ -12,7 +12,7 @@ test('Director Visual: cada plano recibe la modalidad que le va', () => {
 });
 
 test('Director Visual (v14.3): sin porcentajes forzados; solo topes de cuota por vídeo', () => {
-  const scenes = Array.from({ length: 10 }, (_, i) => ({ text: `La esperanza es una idea poderosa, parte ${i}` }));
+  const scenes = Array.from({ length: 10 }, (_, i) => ({ text: `Imagina el futuro y la magia número ${i}` }));
   const mix = planSceneMix(scenes, ALL);
   assert.equal(mix.filter((m) => m.prefer === 'ai_image').length, 8); // tope de imágenes IA por vídeo
   assert.ok(mix.slice(8).every((m) => /tope de imágenes IA/.test(m.why)));
@@ -25,7 +25,7 @@ test('Director Visual: respeta lo disponible y la escalera nunca pierde la escen
   assert.deepEqual(sceneLadder(ALL, 'stock'), ['stock', 'ai_image', 'text']);
   assert.deepEqual(sceneLadder(ALL, 'ai_image'), ['ai_image', 'stock', 'text']);
   assert.deepEqual(sceneLadder(ALL, 'text'), ['text']);
-  assert.deepEqual(sceneLadder(ALL), ['stock', 'ai_image', 'text']);
+  assert.deepEqual(sceneLadder(ALL), ['ai_image', 'stock', 'text']);
 });
 
 test('Director Visual: el brief lleva la preferencia por escena y la explica', () => {

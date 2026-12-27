@@ -38,8 +38,6 @@ export interface AgentLlm {
     /** Limita y ordena los proveedores de esta llamada (por defecto, el orden general). */
     providers?: string[];
     timeoutMs?: number;
-    /** Petición o respuesta larga: sube los topes de texto de los motores que recortan. */
-    long?: boolean;
     trace?: AgentTrace;
   }): Promise<{ data: T; meta: AgentCallMeta } | null>;
   available(): boolean;

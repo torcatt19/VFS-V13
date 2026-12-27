@@ -28,18 +28,13 @@ export interface MediaProbe {
 const KINDS: InspectionKind[] = ['unreadable_text', 'off_topic', 'character_blocks', 'artifact', 'black', 'static', 'loudness', 'duration'];
 const SEVERITIES: InspectionSeverity[] = ['low', 'medium', 'high'];
 const FIXES: InspectionFix[] = ['change_route', 'new_prompt', 'bump_variant', 'move_character', 'none'];
-/** Llamadas de visión por vídeo. Con mosaicos de 4 caben 16 escenas: todas las de un vídeo. */
-const MAX_CALLS = 4;
-/** Lo que resta a la nota cada problema que ve la IA: la media de muchas escenas buenas no puede tapar una mala. */
-const VISION_PENALTY: Record<InspectionSeverity, number> = { high: 15, medium: 7, low: 2 };
-/** Nota máxima si la visión estaba disponible pero nadie llegó a mirar ninguna imagen. */
-const UNSEEN_MAX = 75;
+const MAX_FRAMES = 8;
 const BATCH = 2;
 /** El Studio espera 90 s la respuesta: toda la inspección (medidas, fotogramas y visión) cabe en este plazo. */
 const INSPECT_BUDGET_MS = 80_000;
 
 /** El medio de cada escena. Con más de `max` escenas: la primera, la última y el resto repartido por igual. */
-export function pickKeyframeTimes(scenes: Array<{ durationSec: number }>, max = MAX_CALLS * BATCH): Array<{ scene: number; t: number }> {
+export function pickKeyframeTimes(scenes: Array<{ durationSec: number }>, max = MAX_FRAMES): Array<{ scene: number; t: number }> {
   const n = scenes.length;
   if (n === 0 || max < 1) return [];
   const starts: number[] = [];
@@ -53,10 +48,10 @@ export function pickKeyframeTimes(scenes: Array<{ durationSec: number }>, max = 
   return [...idx].sort((a, b) => a - b).map(mid);
 }
 
-export function technicalScore(m: { clipFlags: string[][]; sceneKinds?: string[]; lufs?: number; durationSec?: number; expectedSec: number }): { score: number; issues: InspectionIssue[] } {
+export function technicalScore(m: { clipFlags: string[][]; lufs?: number; durationSec?: number; expectedSec: number }): { score: number; issues: InspectionIssue[] } {
   let score = 100;
   const issues: InspectionIssue[] = [];
-  m.clipFlags.forEach((flags, i) => { const isStickman = String(m.sceneKinds?.[i] || '').toLowerCase() === 'stickman';
+  m.clipFlags.forEach((flags, i) => {
     if (flags.includes('mostly_black') || flags.includes('unreadable')) {
       score -= 25;
       issues.push({ scene: i, kind: 'black', severity: 'high', fix: 'change_route', detail: `La escena ${i + 1} sale casi negra o ilegible (${flags.join(', ')}).` });
@@ -66,12 +61,12 @@ export function technicalScore(m: { clipFlags: string[][]; sceneKinds?: string[]
     } else if (flags.includes('dark_flash')) {
       score -= 15;
       issues.push({ scene: i, kind: 'black', severity: 'medium', fix: 'bump_variant', detail: `La escena ${i + 1} se queda casi negra a ratos.` });
-    } else if (i === 0 && (flags.includes('static') || (flags.includes('low_motion') && !isStickman))) {
+    } else if (i === 0 && (flags.includes('static') || flags.includes('low_motion'))) {
       score -= 25;
-      issues.push({ scene: i, kind: 'static', severity: 'high', fix: 'change_route', detail: `El arranque casi no se mueve: son los segundos que deciden si la gente se queda.` });
-    } else if (flags.includes('static') || (flags.includes('low_motion') && !isStickman)) {
+      issues.push({ scene: i, kind: 'static', severity: 'high', fix: 'change_route', detail: `El arranque casi no se mueve (${flags.join(', ')}): son los segundos que deciden si la gente se queda.` });
+    } else if (flags.includes('static') || flags.includes('low_motion')) {
       score -= 10;
-      issues.push({ scene: i, kind: 'static', severity: 'medium', fix: 'bump_variant', detail: `La escena ${i + 1} casi no se mueve.` });
+      issues.push({ scene: i, kind: 'static', severity: 'medium', fix: 'bump_variant', detail: `La escena ${i + 1} casi no se mueve (${flags.join(', ')}).` });
     }
   });
   if (m.lufs !== undefined && (m.lufs < -19 || m.lufs > -13)) {
@@ -173,8 +168,7 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
   const visionOn = env.VF_INSPECTOR_VISION !== 'off' && llm.vision();
   if (visionOn && input.scenes.length) {
     const prior = new Set((input.priorVision ?? []).map((p) => p.scene));
-    const size = Math.max(1, llm.visionBatch ?? BATCH);
-    const picks = pickKeyframeTimes(input.scenes, MAX_CALLS * size);
+    const picks = pickKeyframeTimes(input.scenes, MAX_FRAMES);
     const cap = durationSec !== undefined ? Math.max(0, durationSec - 0.1) : Infinity;
     const images: LabeledImageInput[] = [];
     for (const p of picks) {
@@ -184,23 +178,23 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
         images.push({ label: `escena ${p.scene}`, base64: jpg.toString('base64'), mimeType: 'image/jpeg' });
       } catch { /* fotograma ilegible: se omite */ }
     }
-    const system = 'Eres el Inspector de calidad de un vídeo corto. Recibes un fotograma por escena y juzgas solo lo que ves. '
+    const system = 'Eres el Inspector de calidad de un vídeo corto vertical. Recibes un fotograma por escena y juzgas solo lo que ves. '
       + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"unreadable_text|off_topic|character_blocks|artifact|black|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|move_character|none","detail":"frase corta"}]}]}. '
-      + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase, o su lugar, época, personas o ambiente no encajan con la historia completa (high si parece de otro vídeo); character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
-      + 'Son artifact high con fix change_route: la misma persona repetida en el mismo fotograma, una imagen partida en paneles o collage (NO lo es un plano centrado con franjas borrosas arriba y abajo o a los lados: es un encuadre normal), una pantalla verde o azul de croma sin rellenar, y una marca comercial muy visible que la frase no nombra. Si la frase dice lleno, vacío, mucha gente... y se ve lo contrario, es off_topic. '
+      + 'unreadable_text: texto ilegible o deformado; off_topic: la imagen no ilustra la frase; character_blocks: el personaje tapa lo importante o los subtítulos; artifact: manos, caras o cuerpos deformados; black: fotograma casi negro; static: imagen muerta. '
+      + 'Son artifact high con fix change_route: la misma persona repetida en el mismo fotograma, una imagen partida en paneles o collage, una pantalla verde o azul de croma sin rellenar, y una marca comercial muy visible que la frase no nombra. Si la frase dice lleno, vacío, mucha gente... y se ve lo contrario, es off_topic. '
       + 'Los subtítulos salen a propósito de 1 a 3 palabras cada vez: ver solo un trozo de la frase es CORRECTO, no lo señales; unreadable_text es solo para letras que no se pueden leer. '
       + 'Sin problemas, issues vacío. No inventes nada que no se vea.';
-    const story = input.scenes.map((s) => s.text).join(' ').slice(0, 900);
     const scores: number[] = [];
     const blind: number[] = []; // escenas que nadie llegó a mirar
     if (prior.size) (evidence.notes ??= []).push(`visión: ${prior.size} escena(s) ya aprobadas en la preflight (tema, negro, estático); aquí solo se juzga la composición`);
     // El router acepta pocas imágenes por llamada (groq 2): lotes de 2 (o de 4 unidos en un mosaico), una llamada por lote (≤ 4 llamadas, 30 s cada una).
+    const size = llm.visionBatch ?? BATCH;
     let retryWaitMs = llm.visionRetryWaitMs ?? 0;
     for (let k = 0; k < images.length; k += size) {
       const batch = images.slice(k, k + size);
       const sceneNums = batch.map((im) => Number(im.label.replace('escena ', '')));
       const list = sceneNums.map((i) => `- escena ${i}: «${input.scenes[i].text.slice(0, 140)}»${input.scenes[i].prompt ? ` (imagen pedida: ${input.scenes[i].prompt!.slice(0, 100)})` : ''}`).join('\n');
-      const user = `Hay ${batch.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva una mascota (dibujo) pegada encima de algunas escenas.' : 'Este vídeo no lleva ninguna mascota pegada encima.'} Las personas que salen en las escenas son normales y correctas: nunca las señales solo por aparecer.\nHistoria completa (contexto): «${story}»\nFrases:\n${list}`;
+      const user = `Hay ${batch.length} fotogramas, uno por escena (etiquetados "escena N"). ${input.character ? 'El vídeo lleva un personaje superpuesto.' : 'El vídeo no lleva personaje.'}\nFrases:\n${list}`;
       let res: Awaited<ReturnType<AgentLlm['json']>> | null = null;
       // json() puede pasarse 5 s de su plazo (cambio de proveedor): se descuentan de lo que queda.
       const callMs = () => Math.min(30_000, deadline - Date.now() - 5000);
@@ -220,19 +214,10 @@ export async function inspectVideo(llm: AgentLlm, input: InspectInput, probe: Me
       evidence.framesChecked += frames.length;
       for (const f of frames) { scores.push(f.score); issues.push(...(prior.has(f.scene) ? f.issues.filter((i) => i.kind !== 'off_topic' && i.kind !== 'black' && i.kind !== 'static') : f.issues)); }
     }
-    const unpicked = input.scenes.length - images.length;
-    if (unpicked > 0) (evidence.notes ??= []).push(`${unpicked} de ${input.scenes.length} escenas no se miraron (no cabían en la revisión)`);
     if (blind.length) (evidence.notes ??= []).push(`sin revisar: escena(s) ${blind.map((s) => s + 1).join(', ')}; cuentan como 50/100, no como aprobadas`);
     if (scores.length) visionMean = (scores.reduce((x, y) => x + y, 0) + blind.length * 50) / (scores.length + blind.length);
   }
 
-  const seen = issues.slice(tech.issues.length).filter((i) => i.scene >= 0);
-  // La resta se reparte entre las escenas: a partir de 12 escenas cada fallo pesa algo menos, porque afecta a menos parte del vídeo.
-  const penalty = Math.round(seen.reduce((a, i) => a + VISION_PENALTY[i.severity], 0) * Math.min(1, 12 / Math.max(1, input.scenes.length)));
-  const unseen = visionOn && input.scenes.length > 0 && visionMean === undefined;
-  if (unseen) (evidence.notes ??= []).push(`nadie pudo mirar las imágenes: la nota es solo técnica y no pasa de ${UNSEEN_MAX}`);
-  const score = visionMean !== undefined
-    ? Math.max(0, Math.min(Math.round(0.5 * tech.score + 0.5 * visionMean), tech.score - penalty))
-    : unseen ? Math.min(tech.score, UNSEEN_MAX) : tech.score;
+  const score = visionMean !== undefined ? Math.round(0.5 * tech.score + 0.5 * visionMean) : tech.score;
   return { score, passed: score >= threshold, issues, evidence, usedAi, ...(meta.length ? { meta } : {}) };
 }

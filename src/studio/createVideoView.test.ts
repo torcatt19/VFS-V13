@@ -345,9 +345,6 @@ test('buildProduceLocalBody: finishPreset social_pro solo con socialFinish activ
   assert.ok(!('finishPreset' in off));
   assert.equal(buildProduceLocalBody({ ...base, socialFinish: true }).finishPreset, 'social_pro');
   assert.ok(!('finishPreset' in buildProduceLocalBody({ ...base, aspect: '16:9', socialFinish: true })), 'solo en 9:16');
-  assert.equal(buildProduceLocalBody({ ...base, aspect: '16:9' }).sceneReview, true, 'en horizontal se eligen los clips mirándolos');
-  assert.ok(!('sceneReview' in off), 'en vertical sin agentes no cambia nada');
-  assert.equal(buildProduceLocalBody(base, { sceneStyle: [{}], mix: { sfxByScene: [], audioMix: { loudnessTarget: -14, musicDuckDb: -6 }, source: 'rules' } as never }).sceneReview, true, 'en vertical con agentes, sin la casilla, también se eligen mirándolos');
   const withAgents = buildProduceLocalBody({ ...base, socialFinish: true }, { sceneStyle: [{}], mix: { sfxByScene: [], audioMix: { loudnessTarget: -14, musicDuckDb: -6 }, source: 'rules' } as never });
   assert.equal(withAgents.finishPreset, 'social_pro');
 });

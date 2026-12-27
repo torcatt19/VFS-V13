@@ -30,16 +30,6 @@ export interface RadarV9Clip {
   durationSec: number;
   currentTimeSec: number;
   views?: number;
-  /** Radar 10: datos reales del vídeo (si la red los dio) y cuánto rindió frente a lo normal de su cuenta. */
-  likes?: number;
-  comments?: number;
-  takenAt?: number;
-  hashtags?: string[];
-  audio?: string;
-  outlierScore?: number;
-  outlierRatio?: number;
-  outlierBasis?: string;
-  dataSource?: string;
   useAsReference: boolean;
   refUpdatedAt: number;
   createdAt: number;
@@ -57,10 +47,6 @@ export interface RadarV9FormulaSummary {
   whyItWorks: string;
   storyboard: RadarV9Dna['storyboard'];
   transcript: string;
-  views?: number;
-  outlierRatio?: number;
-  hashtags?: string[];
-  audio?: string;
 }
 
 export interface RadarV9State {
@@ -138,15 +124,6 @@ export function sanitizeRadarV9Clip(raw: unknown): RadarV9Clip | null {
     durationSec: Math.max(0, num(c.durationSec)),
     currentTimeSec: Math.max(0, num(c.currentTimeSec)),
     views: c.views !== undefined ? Math.max(0, num(c.views)) : undefined,
-    ...(c.likes !== undefined ? { likes: Math.max(0, num(c.likes)) } : {}),
-    ...(c.comments !== undefined ? { comments: Math.max(0, num(c.comments)) } : {}),
-    ...(num(c.takenAt) > 0 ? { takenAt: num(c.takenAt) } : {}),
-    ...(Array.isArray(c.hashtags) ? { hashtags: c.hashtags.map((h) => str(h, 40).toLowerCase()).filter((h) => /^#[\p{L}\p{N}_]{2,40}$/u.test(h)).slice(0, 15) } : {}),
-    ...(c.audio ? { audio: str(c.audio, 80) } : {}),
-    ...(c.outlierScore !== undefined ? { outlierScore: Math.max(0, Math.min(99, num(c.outlierScore))) } : {}),
-    ...(num(c.outlierRatio) > 0 ? { outlierRatio: Math.min(9999, num(c.outlierRatio)) } : {}),
-    ...(c.outlierBasis ? { outlierBasis: str(c.outlierBasis, 40) } : {}),
-    ...(c.dataSource === 'red' || c.dataSource === 'pantalla' ? { dataSource: c.dataSource } : {}),
     useAsReference: Boolean(c.useAsReference),
     refUpdatedAt: num(c.refUpdatedAt, createdAt),
     createdAt,
@@ -178,10 +155,6 @@ export function computeFormulaReferences(library: RadarV9Clip[]): RadarV9State['
       whyItWorks: r.dna?.whyItWorks || '',
       storyboard: r.dna?.storyboard || [],
       transcript: r.dna?.transcript || '',
-      ...(r.views ? { views: r.views } : {}),
-      ...(r.outlierRatio ? { outlierRatio: r.outlierRatio } : {}),
-      ...(r.hashtags?.length ? { hashtags: r.hashtags } : {}),
-      ...(r.audio ? { audio: r.audio } : {}),
     })),
     updatedAt: Date.now(),
   };
@@ -196,16 +169,11 @@ export function buildFormulaPromptBlock(summary: RadarV9FormulaSummary[]): strin
       .filter(Boolean)
       .join(' / ');
     const transcript = f.transcript ? ` · Frases clave (solo tono, no copiar): "${f.transcript.slice(0, 220)}"` : '';
-    const proof = f.outlierRatio && f.outlierRatio >= 1.5 ? ` · rindió ×${f.outlierRatio} lo normal de su cuenta` : f.views ? ` · ${f.views} vistas` : '';
-    return `${i + 1}) ${f.author || 'referencia'} (${f.platform})${proof}: gancho "${f.hookType}"; estructura ${f.structure}; corte cada ~${f.cutPaceSec}s; por qué funciona: ${f.whyItWorks}${board ? `; storyboard: ${board}` : ''}${transcript}`;
+    return `${i + 1}) ${f.author || 'referencia'} (${f.platform}): gancho "${f.hookType}"; estructura ${f.structure}; corte cada ~${f.cutPaceSec}s; por qué funciona: ${f.whyItWorks}${board ? `; storyboard: ${board}` : ''}${transcript}`;
   });
   return [
     'FÓRMULAS VIRALES DE REFERENCIA (Radar v9, aprendidas del feed):',
     ...lines,
-    ...(() => {
-      const tags = [...new Set(summary.flatMap((f) => f.hashtags || []))].slice(0, 8);
-      return tags.length ? [`Temas que se repiten en esas referencias (para orientar el tema, no para copiar): ${tags.join(' ')}`] : [];
-    })(),
     'Usa solo la estructura, el ritmo y el tipo de gancho. Crea guion, escenas y texto 100% originales: no copies frases, marcas ni personajes de las referencias.',
   ].join('\n');
 }
@@ -328,12 +296,6 @@ let activeRadarStore: RadarV9Store | null = null;
 export function getRadarV9PromptBlock(licenseId: string): string {
   if (!activeRadarStore) return '';
   return buildFormulaPromptBlock(activeRadarStore.get(licenseId).formulaReferences.formulaSummary);
-}
-
-/** Hashtags de las referencias activas: orientan el texto para publicar. */
-export function getRadarV9Hashtags(licenseId: string): string[] {
-  if (!activeRadarStore) return [];
-  return [...new Set(activeRadarStore.get(licenseId).formulaReferences.formulaSummary.flatMap((f) => f.hashtags || []))].slice(0, 8);
 }
 
 export function registerRadarRoutes(app: FastifyInstance, deps: RouteDeps): void {

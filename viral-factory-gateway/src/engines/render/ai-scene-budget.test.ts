@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aiTakeOrder, createAiSceneBudget, keyAiScenes, maxAiScenes, settleFailedAiJob } from './ai-scene-budget.js';
+import { createAiSceneBudget, keyAiScenes, maxAiScenes, settleFailedAiJob } from './ai-scene-budget.js';
 
 const specs = (s: string) => [...s].map((c) => ({ kind: c === 'a' ? 'ai' : 'stock' }));
 
@@ -65,16 +65,4 @@ test('anyScene: cualquier escena puede intentarlo, pero la espera total del víd
   assert.equal(b.waitMs(1), 20);
   b.spend(1, 20);
   assert.match(b.refuse(2)!, /agotado/);
-});
-
-test('reparto de tomas: primera, última y siempre la más alejada; una continuación va detrás de la suya', () => {
-  assert.deepEqual(aiTakeOrder([]), []);
-  assert.deepEqual(aiTakeOrder([4]), [4]);
-  assert.deepEqual(aiTakeOrder([0, 1, 2, 3, 4, 5, 6, 7, 8]), [0, 8, 4, 2, 6, 1, 3, 5, 7]);
-  assert.deepEqual(aiTakeOrder([0, 1, 6, 7], (i) => i === 7), [0, 6, 7, 1]);
-  assert.deepEqual(aiTakeOrder([3, 5], (i) => i === 3), [3, 5], 'si la anterior no es una toma, no espera a nadie');
-  const b = createAiSceneBudget(specs('aaaaaaaaaa'));
-  b.assign([9, 0, 4]);
-  assert.equal(b.refuse(9), undefined);
-  assert.match(b.refuse(1)!, /reservado/);
 });

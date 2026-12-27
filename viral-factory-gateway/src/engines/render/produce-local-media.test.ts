@@ -108,7 +108,7 @@ test('produce-local con medios: imagen propia, clip propio, texto, stock (simula
     const used = (job.result.sceneSources as Array<{ used: string }>).map((s) => s.used);
     assert.deepEqual(used, ['image', 'video', 'text', 'stock_photo', 'ai'], JSON.stringify(job.result.sceneSources));
     assert.equal(job.result.aiUsed, true);
-    assert.ok(searches >= 1);
+    assert.equal(searches, 1);
     const credits = job.result.attributions as Array<{ scene: number; credit: string }>;
     assert.ok(credits.some((c) => c.scene === 4 && /Autor Simulado/.test(c.credit)), 'crédito del stock');
     assert.ok(credits.some((c) => c.scene === 5 && /Generado por IA/.test(c.credit)), 'la escena de IA queda marcada');
@@ -249,12 +249,10 @@ test('Tarea 2: produce-local con `character` dibuja el PNG a la derecha, por enc
       fs.writeFileSync(out, (await app.inject({ method: 'GET', url: job.outputUrl, headers: H })).rawPayload);
       return { job, out };
     };
-    // El primer personaje activo del catálogo del usuario: el de ejemplo pudo quitarse.
-    const charId = (JSON.parse(fs.readFileSync(path.resolve('assets/characters/manifest.json'), 'utf8').replace(/^\uFEFF/, '')) as { characters: Array<{ id: string; enabled?: boolean }> }).characters.find((c) => c.enabled !== false)!.id;
-    const withChar = await render({ character: { id: charId, mode: 'pause_side' } }, 'con-personaje.mp4');
+    const withChar = await render({ character: { id: 'vfs_default', mode: 'pause_side' } }, 'con-personaje.mp4');
     const plain = await render({}, 'sin-personaje.mp4');
     assert.ok(withChar.job.result.character, 'el informe lleva `character`');
-    assert.equal(withChar.job.result.character.usedId, charId);
+    assert.equal(withChar.job.result.character.usedId, 'vfs_default');
     assert.equal(plain.job.result.character, undefined, 'sin `character` el informe no cambia');
     const dur = Number(withChar.job.result.totalDurationSec);
     assert.ok(dur >= 3.2, `la escena dura lo bastante (${dur}s)`);

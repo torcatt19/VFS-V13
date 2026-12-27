@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Medios por escena para la producción local. Lógica pura (sin red): valida lo que pide el usuario, elige el mejor
  * resultado de una búsqueda de stock y compone el crédito de autoría. La red y los archivos viven en la ruta.
  */
@@ -33,8 +33,6 @@ export interface SceneMediaSpec {
   generated?: boolean;
   /** ai / ai_image / auto: descripción visual del plano (si falta se usa el texto de la escena). */
   prompt?: string;
-  /** Lo que la persona pidió VER en esta escena: los revisores juzgan la imagen con esto y no solo con la frase. */
-  show?: string;
   /** Otra toma: 0 = la mejor; n = salta las n mejores opciones de stock / añade variación al prompt de IA (máx. 5). */
   variant?: number;
   /** Movimiento 2.5D elegido por el director de arte (si falta, rota por índice). */
@@ -43,7 +41,6 @@ export interface SceneMediaSpec {
   cast?: CastMember[];
   /** ai: sigue la misma acción y lugar que la escena anterior; su toma empieza en el último fotograma de aquella. */
   continues?: boolean;
-  unreal?: boolean;
   /** auto: modalidad que el Director Visual eligió para ESTE plano (la escalera empieza por ella). */
   prefer?: ScenePreference;
 }
@@ -186,11 +183,7 @@ export function normalizeSceneMedia(raw: unknown, sceneCount: number): { specs: 
     if (kind === 'stock') specs[i] = { kind, ...(typeof o.prompt === 'string' && o.prompt.trim() ? { prompt: o.prompt.trim().slice(0, 1200) } : {}), query: typeof o.query === 'string' ? o.query.slice(0, 120) : undefined, ...(queries ? { queries } : {}), ...(variant ? { variant } : {}) };
     else if (kind === 'ai' || kind === 'ai_image' || kind === 'stickman' || kind === 'auto') specs[i] = { kind, prompt: typeof o.prompt === 'string' ? o.prompt.slice(0, 1200) : undefined, ...(['push', 'pull', 'drift_left', 'drift_right'].includes(String(o.camera)) ? { camera: o.camera as NonNullable<SceneMediaSpec['camera']> } : {}), ...(kind !== 'stickman' && typeof o.query === 'string' && o.query.trim() ? { query: o.query.trim().slice(0, 120) } : {}), ...(kind !== 'stickman' && queries ? { queries } : {}), ...(kind !== 'stickman' && cast ? { cast } : {}), ...(kind === 'ai' && o.continues === true && i > 0 ? { continues: true } : {}), ...(kind === 'auto' && ['stock', 'ai_video', 'ai_image', 'stickman', 'text'].includes(String(o.prefer)) ? { prefer: o.prefer as ScenePreference } : {}), ...(variant ? { variant } : {}) };
   });
-  raw.slice(0, sceneCount).forEach((item, i) => {
-    const show = (item as { show?: unknown } | null)?.show;
-    if (typeof show === 'string' && show.trim() && !['text', 'image', 'video'].includes(specs[i].kind)) specs[i] = { ...specs[i], show: show.trim().slice(0, 400) };
-  });
-  const stock = specs.filter((s) => (!isHistoricalVisualContext(JSON.stringify(s || '')) || !HISTORICAL_BLOCK_TERMS.some(t => JSON.stringify(s || '').toLowerCase().includes(t))) && s.kind === 'stock').length;
+  const stock = specs.filter((s) => s.kind === 'stock').length;
   const ai = specs.filter((s) => s.kind === 'ai').length;
   if (stock > MAX_STOCK_SCENES) errors.push(`Máximo ${MAX_STOCK_SCENES} escenas con stock por vídeo.`);
   if (ai > MAX_AI_SCENES) errors.push(`Máximo ${MAX_AI_SCENES} escenas con IA por vídeo.`);
@@ -201,12 +194,6 @@ export function normalizeSceneMedia(raw: unknown, sceneCount: number): { specs: 
 }
 
 /** Elige el mejor resultado: el que más se parece a la orientación pedida; los vídeos antes que las fotos si se prefieren. */
-
-const HISTORICAL_BLOCK_TERMS = ['cartoon', 'anime', 'stickman', 'monigote', 'tv', 'television', 'neon', 'traffic', 'highway', 'city skyline'];
-function isHistoricalVisualContext(text = '') {
-  return /epecu|ruinas|histori|documental|archivo|epoca|antiguo|inundad/i.test(text);
-}
-
 export function pickStockItem(
   items: UnifiedMediaItem[],
   aspect: '9:16' | '16:9',
@@ -275,10 +262,7 @@ export function pickStockItem(
   });
 
   const sameType = sorted.filter((e) => e.item.type === preferredType);
-  // Variedad sin perder calidad: solo se sortea entre los que son casi tan buenos como el mejor (antes, entre los 7 primeros, aunque fuesen peores o de la orientación contraria).
-  const ranked = sameType.length ? sameType : sorted;
-  const best = rank(ranked[0]);
-  const candidates = ranked.filter((e) => best - rank(e) <= 0.9).slice(0, 7);
+  const candidates = (sameType.length >= 2 ? sameType : sorted).slice(0, 7);
   if (candidates.length === 1) return candidates[0].item;
 
   const seedStr = String(query || '') + '|' + aspect + '|' + Date.now().toString().slice(-4) + '|' + String(candidates.length);
@@ -355,12 +339,12 @@ export function planLadder(caps: LadderCapabilities, prefer?: LadderStep): Ladde
 /**
  * Escalera de UNA escena según la modalidad que el Director Visual eligió para ese plano. Nunca se pierde una escena:
  * lo elegido va primero y el resto queda como respaldo, siempre terminando en la tarjeta.
- *  - stock    → vídeo real de archivo → vídeo IA → imagen IA → tarjeta (lugares, personas, acciones reales)
- *  - ai_video → vídeo IA → imagen IA → archivo → tarjeta (movimiento, acción, fantasía: lo que una foto no cuenta)
- *  - ai_image → imagen IA → vídeo IA → archivo → palitos → tarjeta (ideas abstractas, emociones, conceptos quietos)
- *  - stickman → animación de palitos → imagen IA → archivo → tarjeta (explicaciones, pasos, consejos)
- *  - text     → tarjeta tipográfica (cifras, frases para leer)
- *  - sin preferencia → la escalera clásica (`planLadder`).
+ *  - stock    â†’ vídeo real de archivo â†’ vídeo IA â†’ imagen IA â†’ tarjeta (lugares, personas, acciones reales)
+ *  - ai_video â†’ vídeo IA â†’ imagen IA â†’ archivo â†’ tarjeta (movimiento, acción, fantasía: lo que una foto no cuenta)
+ *  - ai_image â†’ imagen IA â†’ vídeo IA â†’ archivo â†’ palitos â†’ tarjeta (ideas abstractas, emociones, conceptos quietos)
+ *  - stickman â†’ animación de palitos â†’ imagen IA â†’ archivo â†’ tarjeta (explicaciones, pasos, consejos)
+ *  - text     â†’ tarjeta tipográfica (cifras, frases para leer)
+ *  - sin preferencia â†’ la escalera clásica (`planLadder`).
  */
 export function sceneLadder(caps: LadderCapabilities, prefer?: ScenePreference): LadderStep[] {
   if (prefer === 'text') return ['text'];

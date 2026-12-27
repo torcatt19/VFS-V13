@@ -64,10 +64,7 @@ export class CloudflareImageGenerator {
 
   get model(): CloudflareImageModelChoice { return this.cfg.model ?? 'flux-2-klein-4b'; }
 
-  /** Tras un 429 no se insiste durante un rato: cada escena perdía un intento y el vídeo se alargaba sin ganar nada. */
-  private blockedUntil = 0;
-  private strikes = 0;
-  remaining(): number { return Date.now() < this.blockedUntil ? 0 : this.quota.remaining(); }
+  remaining(): number { return this.quota.remaining(); }
 
   private url(modelId: string): string {
     const basePath = this.base.pathname.replace(/\/+$/, '');
@@ -82,7 +79,6 @@ export class CloudflareImageGenerator {
   async generate(prompt: string, opts: GenerateOptions = {}): Promise<GeneratedImage> {
     const text = String(prompt || '').trim().slice(0, 1500);
     if (text.length < 4) throw new CloudflareImageError('el prompt de la imagen es demasiado corto');
-    if (Date.now() < this.blockedUntil) throw new CloudflareImageError('límite de Cloudflare alcanzado hace poco; se reintentará más tarde', 429);
     if (!this.quota.take()) throw new CloudflareImageError(`cupo diario local agotado (${this.cfg.dailyLimit ?? 50} imágenes por día UTC)`);
     try {
       if (this.model === 'flux-2-klein-4b') {
@@ -98,7 +94,6 @@ export class CloudflareImageGenerator {
       return await this.request('flux-1-schnell', text, opts);
     } catch (err) {
       this.quota.refund();
-      if (err instanceof CloudflareImageError && err.status === 429) this.blockedUntil = Date.now() + Math.min(6 * 3600_000, 10 * 60_000 * 2 ** this.strikes++);
       if (err instanceof CloudflareImageError) throw err;
       throw new CloudflareImageError(`no se pudo contactar con Cloudflare (${(err as Error).name === 'TimeoutError' ? 'tiempo agotado' : 'error de red'})`);
     }
@@ -144,7 +139,6 @@ export class CloudflareImageGenerator {
     const webp = buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP';
     if (!png && !jpg && !webp) throw new CloudflareImageError('el archivo recibido no es una imagen');
     const base = png ? { buffer, mime: 'image/png' as const, ext: 'png' as const } : webp ? { buffer, mime: 'image/webp' as const, ext: 'webp' as const } : { buffer, mime: 'image/jpeg' as const, ext: 'jpg' as const };
-    this.strikes = 0;
     return { ...base, model, ...(klein ? { width, height } : {}) };
   }
 }

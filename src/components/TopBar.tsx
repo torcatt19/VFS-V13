@@ -4,7 +4,6 @@ import type { EditorMode, StudioProject, StudioStep } from '../studio/types.ts';
 import { ProjectLibraryMenu } from './ProjectLibraryMenu.tsx';
 import { ModeSwitch } from '../ui/ModeSwitch.tsx';
 import { TeamStatusPanel } from './TeamStatusPanel.tsx';
-import { QuotaMonitor } from './QuotaMonitor.tsx';
 
 interface TopBarProps {
   projects: StudioProject[];
@@ -29,11 +28,11 @@ interface TopBarProps {
 }
 
 const STEPS: Array<{ id: StudioStep; label: string }> = [
-  { id: 1, label: 'Radar' },
-  { id: 2, label: 'Crear' },
-  { id: 3, label: 'Visuales' },
-  { id: 4, label: 'Voz y marca' },
-  { id: 5, label: 'Resultado' },
+  { id: 1, label: '1. Radar' },
+  { id: 2, label: '2. Guion' },
+  { id: 3, label: '3. Visuales' },
+  { id: 4, label: '4. Voz y Marca' },
+  { id: 5, label: '5. Exportar' },
 ];
 
 export function TopBar({
@@ -59,14 +58,14 @@ export function TopBar({
 }: TopBarProps) {
   const [teamOpen, setTeamOpen] = useState(false);
   return (
-    <header className="relative z-30 h-14 shrink-0 bg-gradient-to-r from-vf-panel via-vf-panel to-vf-card/80 border-b border-white/10 px-4 flex items-center justify-between gap-3 backdrop-blur-md" data-vfs-polish="VFS_TOPBAR_POLISHED">
+    <header className="h-14 shrink-0 bg-gradient-to-r from-vf-panel via-vf-panel to-vf-card/80 border-b border-white/10 px-4 flex items-center justify-between gap-3 backdrop-blur-md" data-vfs-polish="VFS_TOPBAR_POLISHED">
       {/* Zone 1: Brand + Multi-Project Library + Editable Project Title */}
       <div className="flex items-center gap-2 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-md bg-vf-accent/15 border border-vf-accent/35 flex items-center justify-center text-vf-accent">
             <Film className="w-4 h-4" />
           </div>
-          <span className={`hidden ${editorMode === 'pro' ? '2xl:inline' : 'xl:inline'} text-vf-base font-bold tracking-tight text-white whitespace-nowrap`}>
+          <span className="text-vf-base font-bold tracking-tight text-white whitespace-nowrap">
             VIRAL FACTORY <span className="text-vf-accent">STUDIO</span>
           </span>
         </div>
@@ -81,7 +80,7 @@ export function TopBar({
           onDeleteProject={onDeleteProject}
         />
 
-        <span className="hidden 2xl:inline text-white/20 select-none">/</span>
+        <span className="text-white/20 select-none">/</span>
 
         <label htmlFor="vf-project-title" className="sr-only">
           Título del proyecto
@@ -92,26 +91,24 @@ export function TopBar({
           value={projectTitle}
           onChange={(e) => onTitleChange(e.target.value)}
           placeholder="Nombre de tu video..."
-          className="bg-transparent text-vf-base font-medium text-vf-text hover:bg-white/[0.04] focus:bg-vf-card focus:outline-none focus:ring-1 focus:ring-vf-accent/50 rounded px-2 py-1 hidden 2xl:block w-[210px] truncate transition-colors"
+          className="bg-transparent text-vf-base font-medium text-vf-text hover:bg-white/[0.04] focus:bg-vf-card focus:outline-none focus:ring-1 focus:ring-vf-accent/50 rounded px-2 py-1 w-[150px] xl:w-[210px] truncate transition-colors"
         />
       </div>
 
       {/* Zone 2: 5-Step Guided Workflow Rail */}
-      <nav aria-label="Flujo de edición paso a paso" className={`${editorMode === 'pro' ? 'flex' : 'hidden'} items-center shrink-0 h-full gap-0.5`}>
+      <nav aria-label="Flujo de edición paso a paso" className={`${editorMode === 'pro' ? 'hidden lg:flex' : 'hidden'} items-center h-full gap-0.5`}>
         {STEPS.map((step) => {
           const isActive = activeStep === step.id;
           return (
             <button
               key={step.id}
               type="button"
-              title={step.label}
-              aria-label={`Paso ${step.id}: ${step.label}`}
               onClick={() => onStepChange(step.id)}
               className={`relative h-full px-2.5 text-vf-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 isActive ? 'text-vf-accent' : 'text-vf-muted hover:text-vf-text'
               }`}
             >
-              {step.id}<span className={isActive ? '' : 'hidden min-[1400px]:inline'}>. {step.label}</span>
+              {step.label}
               {isActive && (
                 <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-vf-accent" />
               )}
@@ -122,7 +119,6 @@ export function TopBar({
 
       {/* Zone 3: Simple/Pro Switch + Active Jobs + Extension Preview + Primary Export CTA */}
       <div className="flex items-center gap-2 shrink-0">
-        <QuotaMonitor online={gatewayOnline} />
         <button
           type="button"
           onClick={() => setTeamOpen(true)}
@@ -175,7 +171,7 @@ export function TopBar({
           }`}
         >
           <Download className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Exportar</span>
+          <span>Exportar</span>
         </button>)}
       </div>
       {teamOpen && <TeamStatusPanel onClose={() => setTeamOpen(false)} />}

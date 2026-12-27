@@ -1,4 +1,4 @@
-﻿import { execFile } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -369,22 +369,6 @@ export function concatUniformPcmWavs(segments: Array<{ wav: Buffer; padAfterSec:
   return Buffer.concat([header, ...chunks]);
 }
 
-export interface ElevenAlignment { characters?: string[]; character_start_times_seconds?: number[]; character_end_times_seconds?: number[] }
-/** Palabras con su tiempo real a partir de las letras que devuelve ElevenLabs. Vacío si la respuesta no cuadra. */
-export function wordsFromAlignment(a: ElevenAlignment | null | undefined): Array<{ w: string; start: number; end: number }> {
-  const chars = a?.characters ?? [], from = a?.character_start_times_seconds ?? [], to = a?.character_end_times_seconds ?? [];
-  if (!chars.length || chars.length !== from.length || chars.length !== to.length) return [];
-  const out: Array<{ w: string; start: number; end: number }> = [];
-  let cur: { w: string; start: number; end: number } | null = null;
-  chars.forEach((c, i) => {
-    if (/\s/.test(c)) { cur = null; return; }
-    if (!cur) out.push(cur = { w: '', start: Number(from[i].toFixed(3)), end: 0 });
-    cur.w += c;
-    cur.end = Number(to[i].toFixed(3));
-  });
-  return out.filter((x) => /[\p{L}\p{N}]/u.test(x.w));
-}
-
 export function estimateWordTimings(
   text: string,
   durationSec: number,
@@ -451,54 +435,12 @@ export class TtsEngine {
 
   async listVoices(): Promise<Array<{ id: string; name: string; provider: string }>> {
     const localVoices = process.platform === 'win32' ? CURATED_VOICES.local_windows : [];
-    const voices: Array<{ id: string; name: string; provider: string }> = [
+    return [
       ...CURATED_VOICES.edge_tts,
       ...localVoices,
       ...CURATED_VOICES.gemini,
       ...CURATED_VOICES.openai,
     ];
-
-    const poolStatus = this.keyPool.getStatus('elevenlabs');
-    const hasElevenKey = Boolean((Array.isArray(poolStatus) && poolStatus.length > 0) || process.env.ELEVENLABS_API_KEY || process.env.ELEVENLABS_API_KEYS);
-    const defaultVoiceId = ((this.config as { elevenLabsDefaultVoiceId?: string }).elevenLabsDefaultVoiceId || process.env.ELEVENLABS_DEFAULT_VOICE_ID || '').trim();
-
-    if (hasElevenKey) {
-      let addedFromApi = false;
-      const acquired = this.keyPool.acquire('elevenlabs');
-      if (acquired?.key) {
-        try {
-          const resp = await fetch('https://api.elevenlabs.io/v1/voices', {
-            headers: { 'xi-api-key': acquired.key },
-            signal: AbortSignal.timeout(6_000), // sin esto, la lista de voces del Studio esperaba sin fin si ElevenLabs no contestaba
-          });
-          if (resp.ok) {
-            const data = (await resp.json()) as { voices?: Array<{ voice_id?: string; name?: string }> };
-            for (const v of data.voices || []) {
-              if (v.voice_id) {
-                voices.push({
-                  id: v.voice_id,
-                  name: `${v.name || v.voice_id} (ElevenLabs)`,
-                  provider: 'elevenlabs',
-                });
-                addedFromApi = true;
-              }
-            }
-            this.keyPool.recordSuccess('elevenlabs', acquired.index);
-          }
-        } catch {
-          // Respaldo silencioso al voice_id configurado
-        }
-      }
-      if (!addedFromApi && defaultVoiceId) {
-        voices.push({
-          id: defaultVoiceId,
-          name: 'Voz clonada / por defecto (ElevenLabs)',
-          provider: 'elevenlabs',
-        });
-      }
-    }
-
-    return voices;
   }
 
   private saveAudioFile(
@@ -945,76 +887,6 @@ export class TtsEngine {
           }
         }
       }
-      if (provider === 'elevenlabs') {
-        const poolStatus = this.keyPool.getStatus('elevenlabs');
-        const maxAttempts = Math.min(6, Math.max(1, poolStatus[0]?.totalKeys || 1));
-        const rawVoice = String(req.voiceId || '').trim();
-        const looksLikeEdgeOrSapi =
-          /^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9]+Neural$/.test(rawVoice) ||
-          /^Microsoft\b/i.test(rawVoice) ||
-          /^(femenina|masculina|auto|puck|nova)$/i.test(rawVoice);
-        const voiceId =
-          (!looksLikeEdgeOrSapi && rawVoice) ||
-          (this.config as { elevenLabsDefaultVoiceId?: string }).elevenLabsDefaultVoiceId || process.env.ELEVENLABS_DEFAULT_VOICE_ID ||
-          'ZDVxIpoLEbnrGgDlyJil';
-        const modelId = req.model || 'eleven_multilingual_v2';
-
-        for (let attempt = 0; attempt < maxAttempts; attempt++) {
-          const acquired = this.keyPool.acquire('elevenlabs');
-          if (!acquired) break;
-          try {
-            const res = await fetch(
-              `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Accept: 'application/json',
-                  'xi-api-key': acquired.key,
-                },
-                body: JSON.stringify({
-                  text,
-                  model_id: modelId,
-                  ...(typeof req.rate === 'number' && Math.abs(req.rate - 1) > 0.01 ? { voice_settings: { speed: Math.max(0.7, Math.min(1.2, req.rate)) } } : {}),
-                }),
-                signal: AbortSignal.timeout(90_000),
-              },
-            );
-            if (!res.ok) {
-              throw new HttpTtsError(`ElevenLabs TTS HTTP ${res.status}`, res.status, parseRetryAfter(res));
-            }
-            const spoken = (await res.json()) as { audio_base64?: string; alignment?: ElevenAlignment | null };
-            const buf = Buffer.from(String(spoken.audio_base64 || ''), 'base64');
-            if (buf.length < 500) throw new Error('ElevenLabs no devolvió audio');
-            const audioBase64 = buf.toString('base64');
-            this.keyPool.recordSuccess('elevenlabs', acquired.index);
-            const saved = this.saveAudioFile(buf, 'audio/mpeg', licenseId, 'elevenlabs');
-            const mb = await probeMediaWithMediabunny(buf);
-            const probedDur =
-              mb.durationSec ??
-              (saved?.filePath ? await probeAudioDurationSec(saved.filePath, this.config.ffmpegBin) : undefined);
-            const estDur = probedDur ?? Number(Math.max(1.2, buf.length / 16_000).toFixed(3));
-            // Tiempos reales por letra: los subtítulos van con la voz, no a ojo.
-            const exact = wordsFromAlignment(spoken.alignment);
-            const words = exact.length ? exact : estimateWordTimings(text, estDur);
-            return {
-              provider: 'elevenlabs',
-              mimeType: 'audio/mpeg',
-              audioBase64,
-              audioUrl: saved?.url,
-              durationSec: estDur,
-              durationMs: Math.round(estDur * 1000),
-              words,
-              ...(exact.length ? {} : { wordsEstimated: true }),
-            };
-          } catch (err) {
-            const status = err instanceof HttpTtsError ? err.status : 500;
-            const retry = err instanceof HttpTtsError ? err.retryAfterSec : undefined;
-            lastErr = redactSecrets(err instanceof Error ? err.message : String(err));
-            this.keyPool.recordFailure('elevenlabs', acquired.index, status, retry);
-          }
-        }
-      }
     }
 
     throw new Error(lastErr);
@@ -1106,8 +978,8 @@ export class TtsEngine {
       const sceneDurSec = Number(Math.max(2.0, safeSpoken + padAfter).toFixed(2));
       const sceneDurMs = Math.round(sceneDurSec * 1000);
       const words = tts.words && tts.words.length > 0 ? tts.words : estimateWordTimings(sc.narration, safeSpoken);
-      // Edge y ElevenLabs devuelven tiempos reales por palabra; el resto los reparte según el largo del texto.
-      if (!['edge_tts', 'elevenlabs'].includes(tts.provider) || tts.wordsEstimated || !tts.words?.length) wordsEstimated = true;
+      // Solo Edge devuelve tiempos reales por palabra; el resto los reparte según el largo del texto.
+      if (tts.provider !== 'edge_tts' || tts.wordsEstimated || !tts.words?.length) wordsEstimated = true;
       segments.push({
         id: sc.id,
         text: sc.narration,
@@ -1236,4 +1108,3 @@ export class TtsEngine {
     };
   }
 }
-

@@ -187,7 +187,6 @@ function getRadarEndpointsForPlatform(platform) {
               .then((payload) => {
                 if (payload && typeof payload === 'object') {
                   postToIsolated({ source: 'VF_MV3_RADAR', platform, payload });
-                  try { if (typeof window.__VF_RADAR_V9_INGEST__ === 'function') window.__VF_RADAR_V9_INGEST__(platform, payload); } catch (_) {}
                 }
               })
               .catch(() => {});
@@ -222,7 +221,6 @@ function getRadarEndpointsForPlatform(platform) {
             const payload = JSON.parse(this.responseText);
             if (payload && typeof payload === 'object') {
               postToIsolated({ source: 'VF_MV3_RADAR', platform, payload });
-              try { if (typeof window.__VF_RADAR_V9_INGEST__ === 'function') window.__VF_RADAR_V9_INGEST__(platform, payload); } catch (_) {}
             }
           }
         } catch (_) {}
@@ -807,25 +805,6 @@ function getRadarEndpointsForPlatform(platform) {
   const SYNC_K = 'vf_radar_v9_gateway_sync';
   const PLATS = ['IG', 'TT', 'YT', 'FB', 'Web'];
   const MAX_LIB = 40;
-  // Radar 10: datos reales de cada vídeo (de la red o, si no llegan, de la pantalla), puntuación frente a lo normal de
-  // cada cuenta y tendencias que cuentan cada vídeo una vez. Lo calcula radar-core.js; aquí solo se conecta.
-  const MEDIA_K = 'vf_deep_radar_media_v10';
-  const core = window.__VF_RADAR_CORE__ || null;
-  const mediaIx = core ? core.createIndex((() => { try { return JSON.parse(localStorage.getItem(MEDIA_K) || 'null'); } catch (_) { return null; } })()) : null;
-  let mediaSaveTimer = null;
-  const saveMedia = () => {
-    if (!mediaIx || mediaSaveTimer) return;
-    mediaSaveTimer = setTimeout(() => { mediaSaveTimer = null; try { localStorage.setItem(MEDIA_K, JSON.stringify(core.serialize(mediaIx))); } catch (_) {} }, 1500);
-  };
-  const ingestedKeys = { IG: [], TT: [], YT: [], FB: [], Web: [] };
-  window.__VF_RADAR_V9_INGEST__ = (platform, payload) => {
-    if (!mediaIx) return 0;
-    const found = core.extractMedia(platform, payload);
-    const now = Date.now();
-    for (const m of found) { core.upsert(mediaIx, m, now); const list = ingestedKeys[m.platform] || ingestedKeys.Web; if (!list.includes(m.key)) { list.push(m.key); if (list.length > 600) list.shift(); } }
-    if (found.length) saveMedia();
-    return found.length;
-  };
 
   const readJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v ?? d; } catch (_) { return d; } };
   const writeJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
@@ -904,7 +883,7 @@ function getRadarEndpointsForPlatform(platform) {
     const views = vm ? numOf(vm[1]) : 0;
     const link = clipLink(box) || location.href;
     const caption = txt.slice(0, 240);
-    const key = (core && core.keyFromUrl(link)) || plat + ':' + hash(link !== location.href ? link : author + '|' + caption.slice(0, 80) + '|' + idx);
+    const key = plat + ':' + hash(link !== location.href ? link : author + '|' + caption.slice(0, 80) + '|' + idx);
     return { key, plat, box, author, views, link, caption, tags: tagsOf(txt), audio: audioLabel(box, plat) };
   }
 
@@ -926,41 +905,45 @@ function getRadarEndpointsForPlatform(platform) {
     const counters = readCounters();
     const seen = new Set(readJ(SEEN_K, []));
     const byPlatform = { IG: 0, TT: 0, YT: 0, FB: 0, Web: 0 };
+    const tagsAll = [], audios = new Map(), items = [];
     const done = new Set();
-    const now = Date.now();
     vids.forEach((v, idx) => {
       const d = describeBox(v, idx);
       if (done.has(d.key)) return; done.add(d.key);
       byPlatform[plat] += 1;
+      addUnique(counters[plat].intercepted, d.key);
       if (!v.paused || v.currentTime > 1) { addUnique(counters[plat].seen, d.key); seen.add(d.key); }
-      // Lo que se ve en pantalla solo completa lo que no llegó por la red (nunca pisa sus números).
-      if (mediaIx) core.upsert(mediaIx, { key: d.key, platform: plat, author: d.author, views: d.views, caption: d.caption, url: d.link, hashtags: d.tags, audio: d.audio, durationSec: Number.isFinite(v.duration) ? Math.round(v.duration) : 0, source: 'pantalla' }, now);
+      d.tags.forEach((t) => tagsAll.push(t));
+      audios.set(d.audio, (audios.get(d.audio) || 0) + 1);
+      items.push({ id: d.key, platform: plat, author: d.author, views: d.views, outlierScore: d.views ? Math.max(12, Math.min(99, Math.round(20 + d.views / 500000))) : 15, caption: d.caption, url: d.link, hashtags: d.tags, audio: d.audio });
     });
-    for (const p of PLATS) for (const k of ingestedKeys[p]) addUnique(counters[p].intercepted, k);
-    for (const k of done) addUnique(counters[plat].intercepted, k);
     writeJ(CNT_K, counters);
     writeJ(SEEN_K, Array.from(seen).slice(-500));
-    if (mediaIx) saveMedia();
+    const prev = readJ(SCAN_K, null);
+    // Outliers, audios y hashtags acumulan lo visto en la sesión (no solo lo que está en pantalla ahora).
+    const outMap = new Map(((prev && prev.topOutliers) || []).map((o) => [o.id, o]));
+    items.forEach((it) => outMap.set(it.id, it));
+    const audioMap = new Map(((prev && prev.trendingAudios) || []).map((a) => [a.label, a.count]));
+    audios.forEach((n, label) => audioMap.set(label, (audioMap.get(label) || 0) + (done.size ? n : 0)));
+    const tagMap = new Map(((prev && prev.hashtags) || []).map((h) => [h.tag, h.count]));
+    tagsAll.forEach((t) => tagMap.set(t, (tagMap.get(t) || 0) + 1));
     const countersOut = {};
     let seenTotal = 0, intTotal = 0;
     for (const p of PLATS) {
       countersOut[p] = { seen: counters[p].seen.length, intercepted: counters[p].intercepted.length };
       seenTotal += countersOut[p].seen; intTotal += countersOut[p].intercepted;
     }
-    const tr = mediaIx ? core.trends(mediaIx, now) : { hashtags: [], audios: [] };
     const summary = {
       mode: 'Profundo: ver clips + ADN',
-      version: 10,
       platform: plat,
       counters: countersOut,
       seenCount: seenTotal,
       interceptedTotal: intTotal,
-      withRealData: mediaIx ? Object.values(mediaIx.media).filter((m) => m.source === 'red').length : 0,
       byPlatform,
-      topOutliers: mediaIx ? core.topOutliers(mediaIx, now, 8) : [],
-      trendingAudios: tr.audios.map((a) => ({ label: a.label, count: a.count, authors: a.authors })),
-      hashtags: tr.hashtags.map((h) => ({ tag: h.label, count: h.count, authors: h.authors })),
-      updatedAt: now
+      topOutliers: Array.from(outMap.values()).sort((a, b) => (b.views - a.views) || (b.outlierScore - a.outlierScore)).slice(0, 8),
+      trendingAudios: Array.from(audioMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([label, count]) => ({ label, count })),
+      hashtags: Array.from(tagMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([tag, count]) => ({ tag, count })),
+      updatedAt: Date.now()
     };
     writeJ(SCAN_K, summary);
     emit('vf:radar-v9-scan', summary);
@@ -969,7 +952,6 @@ function getRadarEndpointsForPlatform(platform) {
 
   function resetCounters() {
     writeJ(CNT_K, null); writeJ(SEEN_K, []); writeJ(SCAN_K, null);
-    for (const p of PLATS) ingestedKeys[p].length = 0;
     return scanFeed();
   }
 
@@ -1065,7 +1047,7 @@ function getRadarEndpointsForPlatform(platform) {
     const text = String(item.caption || '') + ' ' + String(item.transcript || '').slice(0, 200);
     const reQ = /\?|¿|cómo|como|por qué|por que|nadie|error|truco|secreto|nunca|deja de|why|how|secret|mistake/i;
     const reList = /\b(\d+)\s*(cosas|formas|trucos|pasos|razones|tips|things|ways|steps)\b/i;
-    const hookType = core ? core.hookOf(text) : reList.test(text) ? 'Lista numerada / promesa concreta' : reQ.test(text) ? 'Curiosidad / contra-intuición directa' : 'Afirmación directa con contexto inmediato';
+    const hookType = reList.test(text) ? 'Lista numerada / promesa concreta' : reQ.test(text) ? 'Curiosidad / contra-intuición directa' : 'Afirmación directa con contexto inmediato';
 
     // Storyboard por tramos: usa los cortes reales observados si los hay; si no, tramos al ritmo estimado.
     let bounds = [];
@@ -1107,7 +1089,7 @@ function getRadarEndpointsForPlatform(platform) {
     const refs = readJ(LIB_K, []).filter((x) => Boolean(x.useAsReference) && Boolean(x.dna));
     const out = {
       references: refs,
-      formulaSummary: refs.map((r) => ({ id: r.id, author: r.author, platform: r.platform, url: r.url || '', hookType: r.dna.hookType, structure: r.dna.structure, cutPaceSec: r.dna.cutPaceSec, whyItWorks: r.dna.whyItWorks, storyboard: r.dna.storyboard, transcript: r.dna.transcript || '', views: r.views || 0, outlierRatio: r.outlierRatio || 0, hashtags: r.hashtags || [], audio: r.audio || '' })),
+      formulaSummary: refs.map((r) => ({ id: r.id, author: r.author, platform: r.platform, url: r.url || '', hookType: r.dna.hookType, structure: r.dna.structure, cutPaceSec: r.dna.cutPaceSec, whyItWorks: r.dna.whyItWorks, storyboard: r.dna.storyboard, transcript: r.dna.transcript || '' })),
       updatedAt: Date.now()
     };
     writeJ(BUS_K, out);
@@ -1170,16 +1152,6 @@ function getRadarEndpointsForPlatform(platform) {
       dna: null,
       createdAt: Date.now()
     };
-    const real = mediaIx && info ? mediaIx.media[info.key] : null;
-    if (real) {
-      const sc = core.scoreMedia(mediaIx, real, Date.now());
-      Object.assign(item, {
-        author: real.author || item.author, url: real.url || item.url, caption: real.caption || item.caption,
-        views: real.views || item.views, likes: real.likes || 0, comments: real.comments || 0, takenAt: real.takenAt || 0,
-        durationSec: real.durationSec || item.durationSec, hashtags: real.hashtags || [], audio: real.audio || '',
-        outlierScore: sc.score, outlierRatio: sc.ratio, outlierBasis: sc.basis, dataSource: real.source || 'pantalla'
-      });
-    }
     const obs = usingWatch ? { startT: watch.startT, maxT: watch.maxT, cuts: watch.cuts.slice(), tainted: watch.tainted } : null;
     const audio = await stopAudioCapture();
     if (audio && (opts.transcribe !== false)) {
@@ -1349,18 +1321,17 @@ function getRadarEndpointsForPlatform(platform) {
     }
 
     // Top outliers / audios / hashtags
-    panel.appendChild(el('h4', { text: 'Rinden por encima de lo normal' }));
-    if (scan.version === 10) panel.appendChild(el('div', { className: 'v9muted', text: (scan.withRealData ? scan.withRealData + ' vídeos con datos reales de la red' : 'Aún sin datos de la red: se usa lo que se ve en pantalla') + ' · cada vídeo cuenta una vez' }));
+    panel.appendChild(el('h4', { text: 'Top outliers' }));
     const outs = (scan.topOutliers || []).slice(0, 5);
     if (!outs.length) panel.appendChild(el('div', { className: 'v9muted', text: 'Aún sin clips interceptados.' }));
-    outs.forEach((o) => panel.appendChild(el('div', null, [el('b', { text: o.author + ' ' }), el('span', { className: 'v9muted', text: (o.views ? fmtNum(o.views) + ' vistas · ' : '') + (o.ratio ? '×' + o.ratio + ' lo normal (' + o.basis + ')' : 'puntuación ' + o.outlierScore) })])));
+    outs.forEach((o) => panel.appendChild(el('div', null, [el('b', { text: o.author + ' ' }), el('span', { className: 'v9muted', text: (o.views ? fmtNum(o.views) + ' vistas · ' : '') + 'score ' + o.outlierScore })])));
     panel.appendChild(el('h4', { text: 'Audios tendencia' }));
     const audWrap = el('div');
-    (scan.trendingAudios || []).slice(0, 6).forEach((a) => audWrap.appendChild(el('span', { className: 'v9chip', title: 'Añádelo desde Instagram al publicar; no se descarga.', text: a.label + ' · ' + a.count + (a.authors > 1 ? ' vídeos de ' + a.authors + ' cuentas' : ' vídeo' + (a.count > 1 ? 's' : '')) })));
+    (scan.trendingAudios || []).slice(0, 6).forEach((a) => audWrap.appendChild(el('span', { className: 'v9chip', text: a.label + ' ×' + a.count })));
     panel.appendChild(audWrap);
     panel.appendChild(el('h4', { text: 'Hashtags' }));
     const tagWrap = el('div');
-    (scan.hashtags || []).slice(0, 10).forEach((h) => tagWrap.appendChild(el('span', { className: 'v9chip', text: h.tag + ' · ' + h.count + (h.authors > 1 ? ' (' + h.authors + ' cuentas)' : '') })));
+    (scan.hashtags || []).slice(0, 10).forEach((h) => tagWrap.appendChild(el('span', { className: 'v9chip', text: h.tag + ' ×' + h.count })));
     if (!(scan.hashtags || []).length) tagWrap.appendChild(el('span', { className: 'v9muted', text: 'Sin hashtags detectados todavía.' }));
     panel.appendChild(tagWrap);
 

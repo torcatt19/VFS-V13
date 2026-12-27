@@ -122,17 +122,6 @@ export interface PreflightDeps {
   reResolve?: (index: number, reasons: string[]) => Promise<PreflightSceneInput | null>;
 }
 
-/** El motivo como lo lee una persona en la Sala de control. */
-export function plainReason(reason?: string): string {
-  const [code, ...rest] = (reason ?? '').split(':');
-  const detail = rest.join(':').trim();
-  if (code === 'off_topic') return detail || 'la imagen no va con la frase';
-  if (code === 'artifact') return detail || 'la imagen tiene defectos';
-  if (code === 'black') return 'la imagen sale en negro';
-  if (code === 'low_motion' || code === 'arranque_sin_movimiento') return 'el clip casi no se mueve';
-  return 'la imagen no pasa el control';
-}
-
 interface Pending { input: PreflightSceneInput; tech: { reasons: string[]; ok: boolean; clipSec?: number; flags?: string[] }; res: PreflightSceneResult }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -175,7 +164,7 @@ function visionPrompt(): string {
     + 'Juzga SOLO lo que ves: ¿la imagen ilustra de forma razonable la frase? '
     + 'Responde SOLO JSON: {"framesSeen":<cuántas imágenes recibiste>,"frames":[{"scene":<número>,"score":0-100,"issues":[{"kind":"off_topic|black|artifact|unreadable_text|static","severity":"low|medium|high","fix":"change_route|new_prompt|bump_variant|none","detail":"frase corta"}]}]}. '
     + 'score alto = la imagen encaja con la frase; off_topic: no tiene relación con lo que se dice (otro tema, otro lugar, un objeto al azar); black: casi negro; artifact: deformaciones graves. '
-    + 'Marca SIEMPRE como artifact high: la misma persona repetida varias veces en la imagen, una imagen partida en paneles o collage (NO lo es un plano centrado con franjas borrosas: es un encuadre normal), una pantalla verde o azul de croma sin rellenar, una marca comercial o logotipo muy visible que la frase no nombra, o marcas de agua de bancos de imágenes. '
+    + 'Marca SIEMPRE como artifact high: la misma persona repetida varias veces en la imagen, una imagen partida en paneles o collage, una pantalla verde o azul de croma sin rellenar, una marca comercial o logotipo muy visible que la frase no nombra, o marcas de agua de bancos de imágenes. '
     + 'La gente lo ve un segundo en el móvil: si no se reconoce de un vistazo qué es (demasiado oscuro, demasiado recortado, borroso), es off_topic medium con score menor de 40, aunque el tema sea correcto. '
     + 'Si la frase describe un estado (lleno, vacío, de noche, mucha gente) y la imagen muestra lo contrario, es off_topic medium con score menor de 40. '
     + 'Añade a cada frame "freeSide":"left|right|none": a qué lado del tercio inferior cabe un personaje pequeño sin tapar caras, manos, texto ni el objeto principal; none si en ninguno. '
@@ -245,7 +234,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
     if (!usable.length) return true;
     calls++;
     const nums = usable.map((p) => p.input.index);
-    const list = usable.map((p) => `- escena ${p.input.index}: «${p.input.text.slice(0, 380)}»`).join('\n');
+    const list = usable.map((p) => `- escena ${p.input.index}: «${p.input.text.slice(0, 160)}»`).join('\n');
     let out: Awaited<ReturnType<AgentLlm['json']>> | null = null;
     try {
       out = await deps.llm.json<VisionFrame[]>({ system: visionPrompt(), user: `Hay ${usable.length} fotograma(s), uno por escena.\nFrases:\n${list}`, images, validate: buildVisionValidator(new Set(nums)), timeoutMs: 30000, trace: deps.trace });
@@ -306,7 +295,7 @@ export async function runPreflight(scenes: PreflightSceneInput[], deps: Prefligh
       const r = results.get(s.index);
       if (deps.abort?.aborted) break;
       if (!r || r.ok || s.retryable === false || s.kind === 'text') continue;
-      say('working', `Escena ${s.index + 1}: ${plainReason(r.reasons[0])}; busco otra`);
+      say('working', `Escena ${s.index + 1}: ${r.reasons[0] ?? 'no pasa el control'}; buscando otro medio`);
       let alt: PreflightSceneInput | null = null;
       try { alt = await deps.reResolve(s.index, r.reasons); } catch { alt = null; }
       if (deps.abort?.aborted) break;

@@ -15,12 +15,7 @@ import { assertSafeResolvedUrl } from '../../core/security.js';
 import { resolveSafeFile } from '../render/ffmpeg-local.js';
 
 export const MUSIC_CACHE_DIR = path.resolve(process.cwd(), 'data', 'music');
-/** Pistas que vienen con el programa (o que el usuario copia ahí): la reserva cuando Openverse no responde. */
-export const MUSIC_ASSET_DIRS = [path.resolve(process.cwd(), 'assets', 'music'), path.resolve(process.cwd(), 'viral-factory-gateway', 'assets', 'music')];
 export const MUSIC_SCHEME = 'musiclib://';
-const ASSET_PREFIX = `${MUSIC_SCHEME}local/`;
-/** Dirección con la que el montaje abre una pista de reserva (una ruta de Windows suelta no la acepta). */
-export const localMusicUrl = (file: string): string => ASSET_PREFIX + encodeURIComponent(file);
 const API = 'https://api.openverse.org/v1/audio/';
 const MAX_BYTES = 15 * 1024 * 1024;
 const MIN_SEC = 30;
@@ -158,13 +153,6 @@ export class MusicLibrary {
 
   /** Ruta local de una pista `musiclib://archivo` (solo dentro de la carpeta de caché). */
   resolveLocal(url: string): string {
-    if (String(url).startsWith(ASSET_PREFIX)) {
-      const file = decodeURIComponent(String(url).slice(ASSET_PREFIX.length));
-      if (file !== path.basename(file) || !/\.(mp3|ogg|wav|m4a)$/i.test(file)) throw new Error('Pista de música no válida.');
-      const hit = MUSIC_ASSET_DIRS.map((d) => path.join(d, file)).find((p) => fs.existsSync(p));
-      if (!hit) throw new Error('La pista de música local ya no existe.');
-      return hit;
-    }
     const name = String(url).slice(MUSIC_SCHEME.length);
     if (!/^[a-z0-9_-]{4,80}\.(mp3|ogg|wav|m4a|flac)$/i.test(name)) throw new Error('Pista de música no válida.');
     const p = resolveSafeFile(this.cacheDir, name);
